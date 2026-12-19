@@ -1,0 +1,33 @@
+{
+  "pipeline": "digicam",
+  "denoise": 0.28,
+  "sharpening": 0.65,
+  "exposure": 0.06,
+  "white_balance": [0.97, 1.0, 1.06],
+  "curve": [0.012, 0.087, 0.213, 0.361, 0.527, 0.694, 0.857, 0.985, 1.0],
+  "shadows": [-0.006, 0.006, 0.016],
+  "midtones": [0.0, 0.0, 0.004],
+  "highlights": [0.012, 0.004, -0.004],
+  "color_saturation": {
+    "red": 0.92,
+    "orange": 1.0,
+    "yellow": 1.0,
+    "green": 0.95,
+    "cyan": 1.15,
+    "blue": 1.2,
+    "purple": 1.0,
+    "magenta": 0.95
+  },
+  "saturation": 1.12,
+  "halation": 0,
+  "bloom": 0.15,
+  "bloom_threshold": 0.88,
+  "bloom_radius": 0.02,
+  "bloom_softness": 1.0,
+  "softness": 0.001,
+  "vignette": 0.14,
+  "grain": 0.05,
+  "grain_size": 1.5,
+  "grain_roughness": 0.8,
+  "grain_chroma": 0.3
+}

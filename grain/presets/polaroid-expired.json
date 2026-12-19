@@ -1,0 +1,33 @@
+{
+  "pipeline": "film",
+  "exposure": 0.18,
+  "white_balance": [1.045, 1, 0.94],
+  "curve": [0.15, 0.18, 0.26, 0.38, 0.54, 0.71, 0.82, 0.88, 0.92],
+  "shadows": [0.035, -0.018, 0.045],
+  "midtones": [0.018, -0.008, -0.004],
+  "highlights": [0.055, 0.025, -0.08],
+  "color_saturation": {
+    "red": 0.96,
+    "orange": 0.72,
+    "yellow": 0.68,
+    "green": 0.58,
+    "cyan": 0.75,
+    "blue": 0.70,
+    "purple": 0.72,
+    "magenta": 0.88
+  },
+  "bloom": 0.32,
+  "bloom_threshold": 0.72,
+  "bloom_radius": 0.016,
+  "bloom_softness": 1.5,
+  "halation": 0.08,
+  "halation_radius": 0.007,
+  "softness": 0.0013,
+  "print_softness": 0.0011,
+  "development": 0.055,
+  "grain": 0.022,
+  "grain_size": 1.45,
+  "grain_roughness": 0.6,
+  "vignette": 0.29,
+  "saturation": 0.88
+}

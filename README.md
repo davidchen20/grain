@@ -1,0 +1,132 @@
+# Grain
+
+Develop existing photos into film-inspired JPEGs on Linux. Run from the project root with Python 3.10 or newer.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m grain -i input/photo.jpg -o prints/modern.jpg -p modern-digicam --seed 42
+python -m grain -i input/photo.jpg -o prints/sony.jpg -p sony-cyber-shot --seed 42
+python -m grain --help
+python -m unittest -v
+```
+
+Use a new output filename for each export. Grain creates missing parent directories and refuses to overwrite files. JPEG quality defaults to 95 and accepts `--quality 1` through `--quality 100`. Set a nonnegative seed to repeat the grain pattern.
+
+## Looks
+
+- **modern-digicam** is the default. Warm midtones and broad, soft highlight glow. The old name `nostalgia-400` still works.
+- **sony-cyber-shot** takes inspiration from early Sony compacts. Expect cooler color, punchier saturation, crisp detail and brighter whites. It keeps the input resolution and does not emulate a particular model.
+- **neutral** preserves input pixels before JPEG compression.
+
+Copy a JSON file from `grain/presets/` and pass its path with `-p ./my-look.json`. All settings are optional. For example, this preset lifts the blacks, softens highlights and adds fine grain.
+
+```json
+{
+  "curve": [0.06, 0.26, 0.51, 0.76, 0.96],
+  "grain": 0.018
+}
+```
+
+| Setting | Meaning | Range |
+| --- | --- | --- |
+| exposure | Stops in linear light | −5 to 5 |
+| white_balance | Linear RGB gains | Three values from 0 to 4 |
+| contrast | Multiplier around encoded midgray | 0 to 3 |
+| curve | Output levels at evenly spaced inputs from black to white, linearly interpolated | Two or more values from 0 to 1 |
+| saturation | Color multiplier around luma | 0 to 3 |
+| shadows, highlights | RGB offsets weighted toward dark or bright tones | Three values each from −1 to 1 |
+| lut | Path relative to preset or absolute | 3D .cube with a 0–1 domain and red changing fastest |
+| bloom | Diffuse highlight glow | 0 to 1 |
+| bloom_threshold | Minimum luma for bloom and halation, default 0.72 | 0 to 0.99 |
+| bloom_softness | Shared mask exponent, lower values include more midtones above threshold, default 2 | 0.1 to 5 |
+| bloom_radius | Gaussian sigma as a fraction of the shorter side. Enables three overlapping blurs at 0.25×, 1× and 3× this radius. Omit for the original single blur. | 0.001 to 0.2 |
+| halation_radius | Warm halo sigma as a fraction of the shorter side, default 0.004 | 0.001 to 0.2 |
+| halation | Warm light around bright edges | 0 to 1 |
+| vignette | Corner darkening | 0 to 1 |
+| grain | Monochrome noise standard deviation at midgray | 0 to 0.2 |
+
+## Processing
+
+FileCamera decodes an image through OpenCV and implements the Camera protocol. A future Picamera2 adapter should return the same uint8 RGB array. The pipeline assumes sRGB and applies the settings in the order above, with bloom and halation calculated together. LUT interpolation is trilinear. Storage handles JPEG encoding separately.
+
+Use standard sRGB photos. The desktop pipeline converts input to 8-bit RGB and does not preserve metadata, alpha or embedded color profiles. RAW and hardware capture are outside this version.
+
+## Instant film
+
+Use a preset on its own to keep the full image. Add `--frame instant` to center-crop a square before processing and surround it with textured, off-white paper. The lower margin is wider for an optional date. Supply the date yourself in YYYY-MM-DD format to print it as MM.DD.YY.
+
+```sh
+python -m grain -i photo.jpg -o prints/full.jpg -p polaroid
+python -m grain -i photo.jpg -o prints/instant.jpg -p polaroid-summer --frame instant --seed 42
+python -m grain -i photo.jpg -o prints/dated.jpg -p cinematic-dream --frame instant --date 2026-12-19
+```
+
+| Preset | Look |
+| --- | --- |
+| polaroid | Cool blue shadows, creamy whites, rich reds and softened print detail |
+| polaroid-summer | Bright, warm colors and faded blacks |
+| polaroid-night | Cool shadows, strong contrast and darker corners |
+| polaroid-expired | Uneven color, magenta shadows and heavier grain |
+| polaroid-bw | Soft monochrome with pronounced grain |
+
+Any preset can use `softness` (0–0.005), the Gaussian blur sigma as a fraction of the shorter image dimension, and `development` (0–0.15), the strength of broad random RGB variations. Both default to zero. Film presets also accept `print_softness` (0–0.005), a final blur relative to the shorter side that leaves the frame untouched. A fixed seed repeats development variations, grain and paper texture.
+
+## Digicam pipeline
+
+Set `"pipeline": "digicam"` in a JSON preset, or use `modern-digicam` or `sony-cyber-shot`. These share linear exposure, optics, selective saturation, three-way grading and LUT support with film. Both require nondecreasing curve points. The digital path clips at sensor white and uses a piecewise linear tone curve. Bloom and halation remain optional.
+
+Grain starts with processed sRGB photos. It approximates a camera pipeline without reconstructing a Bayer mosaic or recovering clipped RAW data. The settings are creative choices and have no measured ISO calibration.
+
+1. Decode to linear light, adjust exposure and simulate lens shading, softness and highlight scatter.
+2. Clip at sensor white and add noise with a read-noise floor and a term proportional to the square root of linear brightness. Apply edge-aware noise reduction before white balance.
+3. Apply the digital tone curve, grading and optional LUT. Sharpen luminance detail before JPEG export.
+
+- `denoise` ranges from 0 (off) to 1. Try 0.28 for the older compact look or 0.62 for smoother shadows.
+- `softness` blends 40% lens blur into the picture before sensor noise.
+- `sharpening` controls edge enhancement from 0 (default) to 2.
+- `grain` controls simulated sensor noise, strongest in shadows. Higher `grain_roughness` mixes in more pixel-level noise. `grain_size` controls the smoother component and `grain_chroma` mixes in independent RGB noise. Ranges match the film controls below.
+
+The CLI selects the pipeline from the preset. Existing presets without a pipeline still use classic processing.
+
+## Film pipeline
+
+Try `python -m grain -i photo.jpg -o prints/night.jpg -p tungsten-800 --seed 42`.
+Use `tungsten-800` for cool shadows and red-orange halos or `cinematic-dream` for wider diffusion and deep shadows. These are creative interpretations.
+
+Copy one of these JSON files to tune it. The setting `"pipeline": "film"` opts into this processing order. Omitting it preserves the classic pipeline.
+
+1. Decode sRGB and apply exposure and white balance in linear light. Apply optical vignetting and softness before scatter. Bloom and halation use the strongest linear RGB channel so saturated lights can glow. Both thresholds use linear values. Bloom softness affects bloom alone.
+2. Compress values above 0.8 toward white, encode to sRGB, apply contrast and interpolate the nondecreasing curve with monotone cubic segments. This keeps exposure headroom but cannot restore detail already clipped in the input.
+3. Apply development variation and correlated grain using the tone-mapped image as a density proxy. Grain peaks in the midtones.
+4. Apply global and hue-specific saturation, then shadow, midtone and highlight offsets, followed by the optional LUT.
+
+| Film control | Values |
+| --- | --- |
+| halation_threshold | 0–0.99, default 0.8 |
+| halation_color | RGB weights 0–1, default [1, 0.18, 0.035] |
+| midtones | RGB offsets from −1 to 1, strongest at half brightness |
+| color_saturation | Object with multipliers 0–3 for red, orange, yellow, green, cyan, blue, purple and magenta. Omitted hues default to 1. Gains interpolate around the hue circle. |
+| grain_size | Scale in pixels from 0.4 to 5, default 1.2 |
+| grain_roughness | Coarse grain fraction 0–1, default 0.45 |
+| grain_chroma | Independent channel noise fraction 0–1, default 0 |
+
+## Photo folders
+
+Put originals in `input/` and save exports to `prints/`. Explicit paths elsewhere still work.
+
+```sh
+python -m grain -i input/photo.jpg -o prints/photo.jpg -p tungsten-800
+python -m grain clear prints
+python -m grain clear input
+```
+
+The clear commands preview matching files. Add `--yes` to permanently delete all matching files present when the command runs, including originals if you select `input`.
+
+```sh
+python -m grain clear prints --yes
+python -m grain clear input --yes
+```
+
+Cleanup only scans the selected project folder's top level. It skips subfolders and symbolic links. Matching uses the filename extension alone, ignoring case (JPG, JPEG, PNG, WebP, BMP, TIF, TIFF, HEIC, HEIF, AVIF, DNG).
