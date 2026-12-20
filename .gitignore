@@ -4,3 +4,4 @@ __pycache__/
 !/input/.gitkeep
 /prints/*
 !/prints/.gitkeep
+preview.cmd
