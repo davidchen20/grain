@@ -159,3 +159,8 @@ Keep it off the public internet. Ctrl+C stops the server.
 Select a look and tap the orange shutter to save a JPEG in `prints/` on the Pi.
 The browser shows a 320×240 preview. Photos use the camera preview stream
 resolution before cropping and framing. They do not use a full sensor still capture.
+
+On a Zero 2 W, keep **Preview film effects** off for smoother motion.
+The MJPEG stream is capped at 24 FPS. The selected look still applies to saved
+photos. Expand **Photos on Pi** to open or download Grain JPEGs. Anyone with
+the live URL can also access previous `prints/grain-*.jpg` files.
