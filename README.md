@@ -49,7 +49,7 @@ Copy a JSON file from `grain/presets/` and pass its path with `-p ./my-look.json
 
 ## Processing
 
-FileCamera decodes an image through OpenCV and implements the Camera protocol. A future Picamera2 adapter should return the same uint8 RGB array. The pipeline assumes sRGB and applies the settings in the order above, with bloom and halation calculated together. LUT interpolation is trilinear. Storage handles JPEG encoding separately.
+FileCamera decodes an image through OpenCV and implements the Camera protocol. Arducam and WebCamera return the same uint8 RGB array. The pipeline assumes sRGB and applies the settings in the order above, with bloom and halation calculated together. LUT interpolation is trilinear. Storage handles JPEG encoding separately.
 
 Use standard sRGB photos. The desktop pipeline converts input to 8-bit RGB and does not preserve metadata, alpha or embedded color profiles. RAW and hardware capture are outside this version.
 
@@ -130,3 +130,12 @@ python -m grain clear input --yes
 ```
 
 Cleanup only scans the selected project folder's top level. It skips subfolders and symbolic links. Matching uses the filename extension alone, ignoring case (JPG, JPEG, PNG, WebP, BMP, TIF, TIFF, HEIC, HEIF, AVIF, DNG).
+## Live camera
+
+For the Arducam IMX708 ribbon module, check that `rpicam-hello --list-cameras`
+lists imx708. Grain enables continuous autofocus when available. Run
+`python -m grain.camera_test --arducam` in a desktop session with Picamera2
+and GUI-enabled OpenCV available. The headless build in requirements.txt
+cannot display the preview. For a USB Arducam recognized as a webcam, run
+`python -m grain.camera_test`. Add `--camera 1` to select the second camera.
+Press C to save a photo and Q to quit.

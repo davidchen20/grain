@@ -1,9 +1,11 @@
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
+if TYPE_CHECKING:
+    from picamera2 import Picamera2
 
 
 class Camera(Protocol):
@@ -53,4 +55,44 @@ class WebCamera:
     def end_preview(self):
         if self.device is not None:
             self.device.release()
+            self.device = None
+
+@dataclass
+class Arducam:
+    """Raspberry Pi CSI camera supported by Picamera2."""
+
+    index: int = 0
+    device: "Picamera2 | None" = field(default=None, init=False, repr=False)
+
+    def start_preview(self):
+        if self.device is not None:
+            return
+        try:
+            from picamera2 import Picamera2
+        except ImportError as error:
+            raise RuntimeError("Arducam CSI capture requires Picamera2 on Raspberry Pi OS") from error
+
+        device = Picamera2(self.index)
+        try:
+            # Picamera2's BGR888 stores bytes in RGB order in NumPy.
+            config = device.create_preview_configuration(main={"format": "BGR888"})
+            device.configure(config)
+            if "AfMode" in device.camera_controls:
+                from libcamera import controls
+
+                device.set_controls({"AfMode": controls.AfModeEnum.Continuous})
+            device.start()
+        except Exception:
+            device.close()
+            raise
+        self.device = device
+
+    def capture(self) -> np.ndarray:
+        self.start_preview()
+        assert self.device is not None
+        return self.device.capture_array("main")
+
+    def end_preview(self):
+        if self.device is not None:
+            self.device.close()
             self.device = None

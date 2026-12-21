@@ -8,7 +8,7 @@ from time import monotonic
 import cv2
 import numpy as np
 
-from .camera import WebCamera
+from .camera import Arducam, WebCamera
 from .framing import instant_frame, square_crop, stamp_date
 from .pipeline import process
 from .preset import load_preset
@@ -82,15 +82,16 @@ def render(frame, size, settings, label, grid=False, instant=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--arducam", action="store_true", help="Use a Raspberry Pi CSI camera via Picamera2")
     parser.add_argument("--size", type=int, nargs=2, default=(320, 240), metavar=("W", "H"))
     parser.add_argument("--scale", type=int, default=2)
     args = parser.parse_args()
     if min(*args.size, args.scale) < 1:
         parser.error("Display dimensions and scale must be positive")
     if hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework():
-        parser.error("Preview requires desktop OpenCV. Run preview.cmd from Windows.")
+        parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
     presets = [load_preset(name) for name in LOOKS]
-    camera = WebCamera(args.camera)
+    camera = Arducam(args.camera) if args.arducam else WebCamera(args.camera)
     index = 0
     grid = raw = False
     show_label = True
