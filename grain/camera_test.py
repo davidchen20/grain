@@ -43,14 +43,13 @@ def develop_still(photo, settings):
     return cv2.add(photo, cv2.resize(delta, (w, h)), dtype=cv2.CV_8U)
 
 
-def save_capture(frame, size, settings, instant=False):
+def save_capture(frame, size, settings, instant=False, *, still=False):
     now = datetime.now()
-    photo = square_crop(frame) if instant else frame
-    if size is None:
+    # Match the viewfinder aspect ratio without resizing the still.
+    photo = square_crop(frame) if instant else crop(frame, size)
+    if still:
         photo = develop_still(photo, settings)
-    elif not instant:
-        photo = crop(photo, size)
-    if size is not None and settings is not None:
+    elif settings is not None:
         photo = process(photo, settings, seed=42)
     if instant:
         photo = photo.copy()
@@ -143,7 +142,9 @@ def main():
             if key == ord("c"):
                 try:
                     if args.arducam:
-                        path, photo = save_capture(camera.capture_still(), None, settings, instant)
+                        path, photo = save_capture(
+                            camera.capture_still(), args.size, settings, instant, still=True
+                        )
                     else:
                         path, photo = save_capture(frame, args.size, settings, instant)
                     if instant:

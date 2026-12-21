@@ -18,7 +18,7 @@ from .preset import load_preset
 
 def viewfinder(camera, token):
     lock = Lock()
-    size = (320, 180)
+    size = (320, 240)
     presets = {name: load_preset(name) for name in LOOKS}
     options = "".join(f'<option value="{name}">{name.replace("-", " ").title()}</option>'
                       for name in LOOKS)
@@ -97,7 +97,7 @@ def viewfinder(camera, token):
                     if action == "capture":
                         # Serialize full-size processing to bound memory across clients.
                         frame = camera.capture_still()
-                        path, _ = save_capture(frame, None, presets[look], instant)
+                        path, _ = save_capture(frame, size, presets[look], instant, still=True)
                     else:
                         frame = camera.capture()
                 if action == "capture":

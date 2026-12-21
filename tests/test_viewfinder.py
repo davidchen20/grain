@@ -13,6 +13,13 @@ class ViewfinderTests(unittest.TestCase):
         self.size = (320, 240)
 
     @patch("grain.camera_test.save_jpeg")
+    def test_still_keeps_every_pixel_inside_center_crop(self, save):
+        frame = np.arange(360 * 640 * 3, dtype=np.uint8).reshape(360, 640, 3)
+        _, photo = save_capture(frame, self.size, {}, still=True)
+        np.testing.assert_array_equal(photo, frame[:, 80:560])
+        self.assertTrue(np.shares_memory(photo, frame))
+
+    @patch("grain.camera_test.save_jpeg")
     def test_instant_print(self, save):
         for name in ("polaroid", "polaroid-bw"):
             settings = load_preset(name)

@@ -29,7 +29,7 @@ class BrowserTests(unittest.TestCase):
                 client.request("GET", "/test/preview/modern-digicam")
                 data = client.getresponse().read()
                 image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-                self.assertEqual(image.shape, (180, 320, 3))
+                self.assertEqual(image.shape, (240, 320, 3))
                 for mode in ("fast", "effects"):
                     client.request("GET", f"/test/{mode}/modern-digicam")
                     with client.getresponse() as stream:
@@ -49,7 +49,7 @@ class BrowserTests(unittest.TestCase):
                         client.request("POST", "/test/capture/modern-digicam")
                         path = client.getresponse().read().decode()
                         self.assertTrue(path.startswith("prints/"))
-                        self.assertEqual(cv2.imread(str(Path(folder) / path)).shape, (720, 1280, 3))
+                        self.assertEqual(cv2.imread(str(Path(folder) / path)).shape, (720, 960, 3))
                     photo = Path(folder) / path
                     with patch("grain.browser.Path", return_value=photo.parent):
                         client.request("GET", "/test/photos")

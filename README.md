@@ -157,8 +157,9 @@ and network access can view and trigger the camera over plain HTTP.
 Keep it off the public internet. Ctrl+C stops the server.
 
 Select a look and tap the orange shutter to save a JPEG in `prints/` on the Pi.
-The browser shows a 320×180 preview. The shutter briefly pauses preview to
-capture at the sensor's native resolution. Polaroid looks crop to a square
+The browser shows a 320×240 preview. The shutter briefly pauses preview to
+capture at native resolution and match the 4:3 preview with a center crop.
+A 4608×2592 still yields 3456×2592 pixels without resizing. Polaroid looks crop to a square
 and add a paper border. To limit memory use, Grain estimates the filter's
 changes on a copy up to 960 pixels wide and applies them to the original.
 Grain texture, sharpening and other effects can differ from desktop processing.
