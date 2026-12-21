@@ -28,10 +28,29 @@ def crop(frame, size):
     return frame[y:y + ch, x:x + cw]
 
 
+def develop_still(photo, settings):
+    """Apply a low-memory approximation of the look to a native-resolution still."""
+    if not settings:
+        return photo
+    h, w = photo.shape[:2]
+    if max(h, w) <= 960:
+        return process(photo, settings, seed=42)
+    scale = 960 / max(h, w)
+    small = cv2.resize(photo, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    graded = process(small, settings, seed=42)
+    # Transfer signed changes, retaining the original sensor's fine detail.
+    delta = cv2.subtract(graded, small, dtype=cv2.CV_16S)
+    return cv2.add(photo, cv2.resize(delta, (w, h)), dtype=cv2.CV_8U)
+
+
 def save_capture(frame, size, settings, instant=False):
     now = datetime.now()
-    photo = square_crop(frame) if instant else crop(frame, size)
-    if settings is not None:
+    photo = square_crop(frame) if instant else frame
+    if size is None:
+        photo = develop_still(photo, settings)
+    elif not instant:
+        photo = crop(photo, size)
+    if size is not None and settings is not None:
         photo = process(photo, settings, seed=42)
     if instant:
         photo = photo.copy()
@@ -123,7 +142,10 @@ def main():
                 continue
             if key == ord("c"):
                 try:
-                    path, photo = save_capture(frame, args.size, settings, instant)
+                    if args.arducam:
+                        path, photo = save_capture(camera.capture_still(), None, settings, instant)
+                    else:
+                        path, photo = save_capture(frame, args.size, settings, instant)
                     if instant:
                         developing = print_preview(photo, args.size)
                         started = monotonic()

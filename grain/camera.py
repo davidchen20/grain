@@ -75,7 +75,9 @@ class Arducam:
         device = Picamera2(self.index)
         try:
             # Picamera2's BGR888 stores bytes in RGB order in NumPy.
-            config = device.create_preview_configuration(main={"format": "BGR888"})
+            config = device.create_preview_configuration(
+                main={"format": "BGR888", "size": (640, 360)}
+            )
             device.configure(config)
             if "AfMode" in device.camera_controls:
                 from libcamera import controls
@@ -91,6 +93,17 @@ class Arducam:
         self.start_preview()
         assert self.device is not None
         return self.device.capture_array("main")
+
+    def capture_still(self) -> np.ndarray:
+        """Switch to native sensor resolution for one RGB still, then resume preview."""
+        self.start_preview()
+        device = self.device
+        assert device is not None
+        config = device.create_still_configuration(
+            main={"format": "BGR888", "size": device.sensor_resolution},
+            buffer_count=1,
+        )
+        return device.switch_mode_and_capture_array(config)
 
     def end_preview(self):
         if self.device is not None:

@@ -18,7 +18,7 @@ from .preset import load_preset
 
 def viewfinder(camera, token):
     lock = Lock()
-    size = (320, 240)
+    size = (320, 180)
     presets = {name: load_preset(name) for name in LOOKS}
     options = "".join(f'<option value="{name}">{name.replace("-", " ").title()}</option>'
                       for name in LOOKS)
@@ -94,9 +94,13 @@ def viewfinder(camera, token):
             instant = look in ("polaroid", "polaroid-bw")
             try:
                 with lock:
-                    frame = camera.capture()
+                    if action == "capture":
+                        # Serialize full-size processing to bound memory across clients.
+                        frame = camera.capture_still()
+                        path, _ = save_capture(frame, None, presets[look], instant)
+                    else:
+                        frame = camera.capture()
                 if action == "capture":
-                    path, _ = save_capture(frame, size, presets[look], instant)
                     return self.reply(str(path).encode())
                 preview = render(frame, size, presets[look], look, instant=instant)
                 ok, jpeg = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 82])

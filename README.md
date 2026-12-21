@@ -157,10 +157,15 @@ and network access can view and trigger the camera over plain HTTP.
 Keep it off the public internet. Ctrl+C stops the server.
 
 Select a look and tap the orange shutter to save a JPEG in `prints/` on the Pi.
-The browser shows a 320×240 preview. Photos use the camera preview stream
-resolution before cropping and framing. They do not use a full sensor still capture.
+The browser shows a 320×180 preview. The shutter briefly pauses preview to
+capture at the sensor's native resolution. Polaroid looks crop to a square
+and add a paper border. To limit memory use, Grain estimates the filter's
+changes on a copy up to 960 pixels wide and applies them to the original.
+Grain texture, sharpening and other effects can differ from desktop processing.
+Choose Raw in the look menu for an unfiltered JPEG.
 
 On a Zero 2 W, keep **Preview film effects** off for smoother motion.
+Press **F** to toggle the preview without changing the saved look.
 The MJPEG stream is capped at 24 FPS. The selected look still applies to saved
 photos. Expand **Photos on Pi** to open or download Grain JPEGs. Anyone with
 the live URL can also access previous `prints/grain-*.jpg` files.

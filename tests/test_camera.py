@@ -27,12 +27,21 @@ class ArducamTests(unittest.TestCase):
         self.assertIs(self.camera.capture(), frame)
         self.camera.capture()
         self.pi.Picamera2.assert_called_once_with(1)
-        self.device.create_preview_configuration.assert_called_once_with(main={"format": "BGR888"})
+        self.device.create_preview_configuration.assert_called_once_with(main={"format": "BGR888", "size": (640, 360)})
         self.device.set_controls.assert_called_once_with({"AfMode": self.controls.AfModeEnum.Continuous})
         self.device.start.assert_called_once()
         self.camera.end_preview()
         self.camera.end_preview()
         self.device.close.assert_called_once()
+
+    def test_native_still(self):
+        self.device.sensor_resolution = (4608, 2592)
+        still = self.camera.capture_still()
+        self.device.create_still_configuration.assert_called_once_with(
+            main={"format": "BGR888", "size": (4608, 2592)}, buffer_count=1)
+        self.device.switch_mode_and_capture_array.assert_called_once_with(
+            self.device.create_still_configuration.return_value)
+        self.assertIs(still, self.device.switch_mode_and_capture_array.return_value)
 
     def test_failed_start_releases_camera(self):
         self.device.camera_controls = {}

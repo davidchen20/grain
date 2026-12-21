@@ -17,6 +17,7 @@ class BrowserTests(unittest.TestCase):
     def test_preview_and_capture(self):
         camera = Mock()
         camera.capture.return_value = np.full((480, 640, 3), 120, dtype=np.uint8)
+        camera.capture_still.return_value = np.full((720, 1280, 3), 120, dtype=np.uint8)
         with ThreadingHTTPServer(("127.0.0.1", 0), viewfinder(camera, "test")) as server:
             thread = Thread(target=server.serve_forever, args=(0.02,))
             thread.start()
@@ -28,7 +29,7 @@ class BrowserTests(unittest.TestCase):
                 client.request("GET", "/test/preview/modern-digicam")
                 data = client.getresponse().read()
                 image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-                self.assertEqual(image.shape, (240, 320, 3))
+                self.assertEqual(image.shape, (180, 320, 3))
                 for mode in ("fast", "effects"):
                     client.request("GET", f"/test/{mode}/modern-digicam")
                     with client.getresponse() as stream:
@@ -45,10 +46,10 @@ class BrowserTests(unittest.TestCase):
                         save_jpeg(Path(folder) / path, photo, quality)
 
                     with patch("grain.camera_test.save_jpeg", save):
-                        client.request("POST", "/test/capture/raw")
+                        client.request("POST", "/test/capture/modern-digicam")
                         path = client.getresponse().read().decode()
                         self.assertTrue(path.startswith("prints/"))
-                        self.assertEqual(cv2.imread(str(Path(folder) / path)).shape, (480, 640, 3))
+                        self.assertEqual(cv2.imread(str(Path(folder) / path)).shape, (720, 1280, 3))
                     photo = Path(folder) / path
                     with patch("grain.browser.Path", return_value=photo.parent):
                         client.request("GET", "/test/photos")
