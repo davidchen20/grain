@@ -139,3 +139,23 @@ and GUI-enabled OpenCV available. The headless build in requirements.txt
 cannot display the preview. For a USB Arducam recognized as a webcam, run
 `python -m grain.camera_test`. Add `--camera 1` to select the second camera.
 Press C to save a photo and Q to quit.
+
+## Browser viewfinder on Raspberry Pi OS Lite
+
+From the project root, use the system Python to access Raspberry Pi OS packages.
+
+```sh
+sudo apt update
+sudo apt install python3-picamera2 python3-opencv python3-numpy
+/usr/bin/python3 -m grain.browser
+```
+
+Open the printed URL on a phone or laptop on the same trusted network.
+If the hostname fails, replace only the hostname with the Pi's LAN address
+from `hostname -I`. Keep the port and random path. Anyone with that link
+and network access can view and trigger the camera over plain HTTP.
+Keep it off the public internet. Ctrl+C stops the server.
+
+Select a look and tap the orange shutter to save a JPEG in `prints/` on the Pi.
+The browser shows a 320×240 preview. Photos use the camera preview stream
+resolution before cropping and framing. They do not use a full sensor still capture.
