@@ -29,31 +29,70 @@ class PreviewMode(Enum):
     FILTERED = auto()
 
 class StateMachine:
-    def __init__(self):
+    def __init__(self, preset_count: int):
+        if preset_count <= 0:
+            raise ValueError("preset_count must be positive")
         self.current_state = State.VIEWFINDER
         self.preview_mode = PreviewMode.UNFILTERED
+        self.preset_count = preset_count
         self.selected_preset_index = 0
-    
-    def handle_event(self, event: Event):
-        match self.current_state:
-            case State.VIEWFINDER:
-                # do shit
-                pass
-            case State.CAPTURING:
-                # do shit
-                pass
-            case State.REVIEW:
-                # do shit
-                pass
-            case State.GALLERY:
-                # do shit
-                pass
-            case State.MENU:
-                # do shit
-                pass
-            case State.ERROR:
-                # do shit
-                pass
-            case State.SHUTDOWN:
-                # do shit
-                pass
+        self.capture_preset_index = None
+        self.show_photo_details = False
+        self.photo_count = 0
+        self.selected_photo_index = 0
+
+    def handle_event(self, event: Event) -> None:
+        match self.current_state, event:
+            case (State.VIEWFINDER | State.REVIEW | State.GALLERY | State.MENU, Event.SHUTTER):
+                self.capture_preset_index = self.selected_preset_index
+                self.current_state = State.CAPTURING
+
+            case (State.VIEWFINDER | State.REVIEW | State.MENU, Event.GALLERY):
+                self.current_state = State.GALLERY
+                self.selected_photo_index = 0
+
+            case (State.REVIEW | State.GALLERY | State.MENU, Event.BACK):
+                self.current_state = State.VIEWFINDER
+
+            case State.VIEWFINDER, Event.ENCODER_HOLD:
+                self.current_state = State.MENU
+
+            case State.VIEWFINDER, Event.ENCODER_PRESS:
+                if self.preview_mode == PreviewMode.UNFILTERED:
+                    self.preview_mode = PreviewMode.FILTERED
+                else:
+                    self.preview_mode = PreviewMode.UNFILTERED
+
+            case State.CAPTURING, Event.CAPTURE_SUCCESS:
+                self.current_state = State.REVIEW
+
+            case State.CAPTURING, Event.CAPTURE_FAILED:
+                self.current_state = State.ERROR
+
+            case State.REVIEW, Event.REVIEW_TIMEOUT:
+                self.current_state = State.VIEWFINDER
+
+            case State.GALLERY, Event.ENCODER_CW | Event.ENCODER_CCW:
+                if self.photo_count > 0:
+                    step = 1 if event == Event.ENCODER_CW else -1
+                    self.selected_photo_index = (self.selected_photo_index + step) % self.photo_count
+
+            case State.GALLERY, Event.ENCODER_PRESS:
+                self.show_photo_details = not self.show_photo_details
+
+            case State.MENU, Event.POWER_OFF:
+                self.current_state = State.SHUTDOWN
+
+            case State.ERROR, Event.ERROR_ACKNOWLEDGED:
+                self.current_state = State.VIEWFINDER
+
+            case State.ERROR, Event.FATAL_ERROR:
+                self.current_state = State.SHUTDOWN
+
+            case State.VIEWFINDER, Event.ENCODER_CW:
+                self.selected_preset_index = (self.selected_preset_index + 1) % self.preset_count
+
+            case State.VIEWFINDER, Event.ENCODER_CCW:
+                self.selected_preset_index = (self.selected_preset_index - 1) % self.preset_count
+
+            # Unmatched events are ignored, including all events in SHUTDOWN.
