@@ -45,13 +45,13 @@ class BrowserTests(unittest.TestCase):
                     def save(path, photo, quality):
                         save_jpeg(Path(folder) / path, photo, quality)
 
-                    with patch("grain.camera_test.save_jpeg", save):
+                    with patch("grain.imaging.save_jpeg", save):
                         client.request("POST", "/test/capture/modern-digicam")
                         path = client.getresponse().read().decode()
                         self.assertTrue(path.startswith("prints/"))
                         self.assertEqual(cv2.imread(str(Path(folder) / path)).shape, (720, 960, 3))
                     photo = Path(folder) / path
-                    with patch("grain.browser.Path", return_value=photo.parent):
+                    with patch("grain.storage.Path", return_value=photo.parent):
                         client.request("GET", "/test/photos")
                         self.assertIn(photo.name.encode(), client.getresponse().read())
                         client.request("GET", "/test/photos/" + photo.name)
@@ -73,7 +73,7 @@ class BrowserTests(unittest.TestCase):
         camera.capture_still.side_effect = lambda: release.wait(3)
         handler = viewfinder(camera, "token")
         session = handler.controller
-        session.photos = lambda: ["grain-1.jpg", "grain-2.jpg"]
+        session.photos = lambda: {name: Path(name) for name in ("grain-1.jpg", "grain-2.jpg")}
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             thread = Thread(target=server.serve_forever, args=(0.02,))
             thread.start()
@@ -105,11 +105,11 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(send("GALLERY")["photo"], "grain-2.jpg")
                 self.assertEqual(send("ENCODER_CCW")["photo"], "grain-1.jpg")
                 self.assertTrue(send("ENCODER_PRESS")["details"])
-                with patch("grain.browser.save_capture", return_value=(Path("grain-3.jpg"), None)) as save:
+                with patch("grain.app.save_capture", return_value=(Path("grain-3.jpg"), None)) as save:
                     self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
                     self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
                     release.set()
-                    session.worker.join(3)
+                    session.worker.result(timeout=3)
                     camera.capture_still.assert_called_once()
                     self.assertIs(save.call_args.args[2], session.presets["sony-cyber-shot"])
                     self.assertEqual(send()["state"], "REVIEW")
@@ -118,7 +118,7 @@ class BrowserTests(unittest.TestCase):
                     self.assertEqual(send()["state"], "VIEWFINDER")
                 camera.capture_still.side_effect = RuntimeError("busy")
                 send("SHUTTER")
-                session.worker.join(3)
+                session.worker.result(timeout=3)
                 self.assertEqual(send()["state"], "ERROR")
                 self.assertEqual(send("BACK")["state"], "VIEWFINDER")
                 send("ENCODER_HOLD")

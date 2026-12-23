@@ -40,6 +40,7 @@ class StateMachineTests(unittest.TestCase):
         for state in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW, State.ERROR):
             transitions[state][Event.IDLE_TIMEOUT] = State.SHUTDOWN
         for state in State:
+            transitions[state][Event.STOP] = State.SHUTDOWN
             for event in Event:
                 with self.subTest(state=state, event=event):
                     machine = StateMachine(preset_count=5)

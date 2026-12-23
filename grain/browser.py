@@ -6,17 +6,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import secrets
 import socket
-from math import ceil
-from threading import Lock, Thread
+from threading import Lock
 from time import monotonic, sleep
 
 import cv2
 
 from .camera import Arducam
-from .camera_test import LOOKS, center, fit, render, save_capture, storage_info
-from .fsm import Event, State, StateMachine
+from .app import CameraApp
+from .gpio import GPIOControls
+from .imaging import LOOKS, center, fit, render, storage_info
+from .storage import photos
+from .fsm import Event, State
 from .menu import MENU, MenuOption as Option
 from .preset import load_preset
+from .settings import SettingsStore
 
 
 INPUTS = {event.name: event for event in (
@@ -25,116 +28,61 @@ INPUTS = {event.name: event for event in (
 )}
 
 
-class BrowserCamera:
-    """One camera session shared by the HTTP clients and the capture worker."""
+class BrowserCamera(CameraApp):
+    """Serialize HTTP input and timer ticks, then format immutable snapshots."""
 
-    def __init__(self, camera, presets, photos):
-        self.camera = camera
-        self.presets = presets
-        self.photos = photos
-        self.machine = StateMachine(len(LOOKS))
+    def __init__(self, camera, presets, photos, store=None):
+        super().__init__(presets or dict.fromkeys(LOOKS), store, camera=camera, list_photos=photos)
         self.lock = Lock()
-        self.camera_lock = Lock()
-        self.revision = 0
-        self.album = []
-        self.latest = None
-        self.last_input = monotonic()
-        self.review_until = self.shutter_at = 0
-        self.worker = None
-        self.controls = (0, "Auto", "Auto")
-        self.notice = ""
-
-    def tick(self):
-        m = self.machine
-        now = monotonic()
-        if m.current_state == State.REVIEW and now >= self.review_until:
-            m.handle_event(Event.REVIEW_TIMEOUT)
-        idle = m.settings[Option.AUTO_OFF] * 60
-        if idle and now - self.last_input >= idle:
-            m.handle_event(Event.IDLE_TIMEOUT)
 
     def status(self, action=None):
         with self.lock:
-            self.tick()
-            m = self.machine
-            if action and m.current_state not in (State.CAPTURING, State.SHUTDOWN):
-                self.last_input = monotonic()
-                self.revision += 1
+            if action:
                 if action.startswith("look/"):
-                    if m.current_state == State.VIEWFINDER:
-                        m.selected_preset_index = LOOKS.index(action[5:])
+                    self.post(Event.SELECT_PRESET, action[5:])
                 else:
-                    event = INPUTS[action]
-                    if event == Event.BACK and m.current_state == State.ERROR:
-                        event = Event.ERROR_ACKNOWLEDGED
-                    previous = m.current_state
-                    m.handle_event(event)
-                    if m.current_state == State.GALLERY and previous != State.GALLERY:
-                        self.album = sorted(self.photos(), reverse=True)
-                        m.photo_count = len(self.album)
-                    if m.current_state == State.CAPTURING:
-                        self.shutter_at = monotonic() + m.settings[Option.TIMER]
-                        self.worker = Thread(target=self.capture, args=(
-                            LOOKS[m.capture_preset_index], m.settings.copy()), daemon=False)
-                        self.worker.start()
-            state = m.current_state
-            data = dict(state=state.name, revision=self.revision, look=LOOKS[m.selected_preset_index],
-                        effects=m.settings[Option.EFFECTS], brightness=m.settings[Option.BRIGHTNESS],
-                        latest=self.latest, notice=self.notice)
-            if state == State.MENU:
-                item = MENU[m.selected_menu_index]
-                data.update(section=item.section, selected=item.label, rows=[
-                    [i.label, i.format_value(m.settings[i]) if i.choices else
-                     storage_info() if i == Option.STORAGE else ""]
-                    for i in MENU if i.section == item.section])
-            elif state == State.GALLERY:
-                data.update(count=len(self.album), index=m.selected_photo_index,
-                            photo=self.album[m.selected_photo_index] if self.album else None,
-                            details=m.show_photo_details)
-            elif state == State.CAPTURING:
-                data["seconds"] = max(0, ceil(self.shutter_at - monotonic()))
-            return data
+                    self.post(INPUTS[action])
+            snap = self.step(monotonic())
+        data = dict(state=snap.state.name, revision=snap.revision, look=snap.preset,
+                    effects=snap.settings[Option.EFFECTS], brightness=snap.settings[Option.BRIGHTNESS],
+                    gpio=self.gpio is not None, latest=snap.latest.name if snap.latest else None, notice=snap.error or self.notice)
+        if snap.state == State.MENU:
+            item = MENU[snap.menu_index]
+            data.update(section=item.section, selected=item.label, rows=[
+                [i.label, i.format_value(snap.settings[i]) if i.choices else
+                 storage_info() if i == Option.STORAGE else ""]
+                for i in MENU if i.section == item.section])
+        elif snap.state == State.GALLERY:
+            data.update(count=snap.photo_count, index=snap.photo_index,
+                        photo=snap.photo.name if snap.photo else None, details=snap.show_details)
+        elif snap.state == State.CAPTURING:
+            data["seconds"] = snap.countdown
+        return data
 
-    def apply_controls(self, settings):
-        controls = (settings[Option.EXPOSURE], settings[Option.ISO], settings[Option.WHITE_BALANCE])
-        if controls != self.controls:
-            missing = self.camera.set_shooting(*controls)
-            self.controls = controls
-            self.notice = "Unavailable: " + ", ".join(sorted(missing)) if missing else ""
-
-    def capture(self, look, settings):
-        sleep(max(0, self.shutter_at - monotonic()))
-        try:
-            with self.camera_lock:
-                self.apply_controls(settings)
-                frame = self.camera.capture_still()
-                path, _ = save_capture(frame, settings[Option.ASPECT], self.presets[look],
-                                       look.startswith("polaroid"), still=True,
-                                       date_stamp=settings[Option.DATE])
-        except Exception as error:
-            print(f"Capture failed: {error}", flush=True)
-            with self.lock:
-                self.machine.handle_event(Event.CAPTURE_FAILED)
-            return
+    def legacy_capture(self, look):
         with self.lock:
-            self.latest = path.name
-            self.last_input = monotonic()
-            self.review_until = self.last_input + settings[Option.REVIEW]
-            self.machine.handle_event(Event.CAPTURE_SUCCESS)
-
-    def close(self):
-        with self.lock:
-            self.machine.handle_event(Event.IDLE_TIMEOUT)
+            if self.snapshot().state not in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW):
+                return None
+            self.post(Event.SHUTTER, look)
+            self.step(monotonic())
+            waiting_for_timer = self.pending is not None
             worker = self.worker
-        if worker:
-            worker.join()
+        while waiting_for_timer:
+            sleep(0.05)
+            with self.lock:
+                if self.step(monotonic()).state == State.SHUTDOWN:
+                    return None
+                waiting_for_timer = self.pending is not None
+                worker = self.worker
+        path = worker.result()
         with self.lock:
-            self.machine.handle_event(Event.IDLE_TIMEOUT)
-        with self.camera_lock:
-            self.camera.end_preview()
+            self.step(monotonic())
+        if path is None:
+            raise RuntimeError("Capture failed")
+        return path
 
 
-def viewfinder(camera, token):
+def viewfinder(camera, token, store=None):
     size = (320, 240)
     presets = {name: load_preset(name) for name in LOOKS}
     options = "".join(f'<option value="{name}">{name.replace("-", " ").title()}</option>'
@@ -142,12 +90,7 @@ def viewfinder(camera, token):
     page = Path(__file__).with_name("browser.html").read_text().replace("OPTIONS", options).encode()
     root = f"/{token}/"
 
-    def photos():
-        return {path.name: path for path in Path("prints").glob("grain-*.jpg")
-                if not path.is_symlink() and path.is_file()}
-
-    session = BrowserCamera(camera, presets, photos)
-    lock = session.camera_lock
+    session = BrowserCamera(camera, presets, photos, store)
 
     class Handler(BaseHTTPRequestHandler):
         controller = session
@@ -192,8 +135,7 @@ def viewfinder(camera, token):
                 return self.reply(b"Not found", status=404)
             instant = look.startswith("polaroid")
             settings = presets[look] if effects else None
-            with session.lock:
-                options = session.machine.settings.copy()
+            options = session.snapshot().settings
             dims = fit(size, options[Option.ASPECT]) if live and not instant else size
             self.send_response(200)
             self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -202,14 +144,9 @@ def viewfinder(camera, token):
             try:
                 while True:
                     start = monotonic()
-                    with lock:
-                        if session.machine.current_state == State.SHUTDOWN:
-                            break
-                        if live:
-                            if session.machine.current_state != State.VIEWFINDER or revision != session.revision:
-                                break
-                            session.apply_controls(options)
-                        frame = camera.capture()
+                    frame = session.preview(revision)
+                    if frame is None:
+                        break
                     preview = render(frame, dims, settings, look if live or effects else "raw",
                                      grid=live and options[Option.GRID], instant=instant)
                     if dims != size:
@@ -222,6 +159,8 @@ def viewfinder(camera, token):
                     sleep(max(0, start + 1 / 24 - monotonic()))
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            except (OSError, RuntimeError, ValueError, cv2.error) as error:
+                self.log_error("Preview failed: %s", error)
 
         def do_POST(self):
             if self.path.startswith(root + "event/"):
@@ -238,17 +177,14 @@ def viewfinder(camera, token):
                 return self.reply(b"Not found", status=404)
             instant = look in ("polaroid", "polaroid-bw")
             try:
-                with lock:
-                    if session.machine.current_state in (State.SHUTDOWN, State.CAPTURING):
-                        return self.reply(b"Camera busy", status=409)
-                    if action == "capture":
-                        # Serialize full-size processing to bound memory across clients.
-                        frame = camera.capture_still()
-                        path, _ = save_capture(frame, size, presets[look], instant, still=True)
-                    else:
-                        frame = camera.capture()
                 if action == "capture":
+                    path = session.legacy_capture(look)
+                    if path is None:
+                        return self.reply(b"Camera busy", status=409)
                     return self.reply(str(path).encode())
+                frame = session.preview()
+                if frame is None:
+                    return self.reply(b"Camera busy", status=409)
                 preview = render(frame, size, presets[look], look, instant=instant)
                 ok, jpeg = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 82])
                 if not ok:
@@ -267,25 +203,28 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
     camera = Arducam(args.camera)
     token = secrets.token_urlsafe(18)
-    with ThreadingHTTPServer(("", args.port), viewfinder(camera, token)) as server:
-        camera.start_preview()
+    with ThreadingHTTPServer(("", args.port), viewfinder(camera, token, SettingsStore(LOOKS))) as server:
+        controller = server.RequestHandlerClass.controller
         try:
+            if args.gpio:
+                controller.gpio = GPIOControls(controller.post)
+            camera.start_preview()
             print(f"Open http://{socket.gethostname()}.local:{server.server_port}/{token}/", flush=True)
-            controller = server.RequestHandlerClass.controller
-            server.timeout = 0.5
+            server.timeout = 0.025 if args.gpio else 0.5
             while True:
                 server.handle_request()
                 with controller.lock:
-                    controller.tick()
-                    if controller.machine.current_state == State.SHUTDOWN:
+                    if controller.step(monotonic()).state == State.SHUTDOWN:
                         break
         except KeyboardInterrupt:
             pass
         finally:
-            server.RequestHandlerClass.controller.close()
+            with server.RequestHandlerClass.controller.lock:
+                server.RequestHandlerClass.controller.close()
 
 
 if __name__ == "__main__":

@@ -126,7 +126,7 @@ function send(action) {
     }
     clearTimeout(retry)
     if (current?.state !== 'SHUTDOWN')
-      retry = setTimeout(() => send(), ['CAPTURING','REVIEW'].includes(current?.state) ? 250 : 2000)
+      retry = setTimeout(() => send(), current?.gpio ? 150 : ['CAPTURING','REVIEW'].includes(current?.state) ? 250 : 2000)
   })
 }
 view.onerror = () => {

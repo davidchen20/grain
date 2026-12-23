@@ -16,3 +16,8 @@ def save_jpeg(path: Path, rgb: np.ndarray, quality: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as stream:
         stream.write(data)
+
+
+def photos():
+    return {path.name: path for path in Path("prints").glob("grain-*.jpg")
+            if not path.is_symlink() and path.is_file()}

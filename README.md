@@ -140,9 +140,14 @@ cannot display the preview. For a USB Arducam recognized as a webcam, run
 `python -m grain.camera_test`. Add `--camera 1` to select the second camera.
 Press **M** to open settings. Use **W/S** to move through Shooting, Display
 and System, **Enter** to cycle a value or select Power off, and **B** to return.
-Storage shows free space on the filesystem containing `prints`. Settings last
-until the app closes.
+Storage shows free space on the filesystem containing `prints`. The desktop and browser apps
+save the selected preset and all adjustable menu values when they change.
+Both use `~/.config/grain/settings.json` on the machine running Grain, or
+`$XDG_CONFIG_HOME/grain/settings.json` when configured. For SSH sessions,
+the file lives on the Pi. Stop Grain and rename the file to reset defaults.
+Missing or invalid values fall back to defaults.
 
+Press A to open the desktop gallery. W/S browses photos and Enter toggles details.
 In the viewfinder, Space or S advances the preset and W goes back. R toggles
 live effects, G toggles the grid and H toggles the label. C captures with the
 selected preset even when live effects are off. Choose the raw preset for an
@@ -172,7 +177,7 @@ and network access can view and trigger the camera over plain HTTP.
 Keep it off the public internet. Ctrl+C stops the server.
 
 This runs over SSH without a graphical desktop. The browser controls one shared
-camera session. Reloading the page preserves the current settings until exit.
+camera session. The Pi restores saved preferences on the next launch.
 
 | Browser input | Camera action |
 |---|---|
@@ -202,3 +207,45 @@ Press **F** to toggle the preview without changing the saved look.
 The MJPEG stream is capped at 24 FPS. The selected look still applies to saved
 photos. Expand **Photos on Pi** to open or download Grain JPEGs. Anyone with
 the live URL can also access previous `prints/grain-*.jpg` files.
+
+## Physical controls on Raspberry Pi
+
+Use normally open switches between each input and ground. Connect the
+rotary encoder common to ground. Grain enables internal pull-ups. Use
+BCM numbers in software. The header column is for the Pi Zero 2 W.
+
+| Control | BCM | Physical header pin |
+|---|---:|---:|
+| Encoder A | 17 | 11 |
+| Encoder B | 27 | 13 |
+| Encoder push | 22 | 15 |
+| Shutter | 23 | 16 |
+| Gallery | 24 | 18 |
+| Back | 25 | 22 |
+| Ground | GND | 6 |
+
+With the Pi powered off, wire the controls. Use 3.3 V-compatible signals only.
+If the direction is reversed, swap A and B with the Pi powered off.
+
+From an SSH session in the project directory, install GPIO Zero and start
+the browser viewfinder with the system Python.
+
+```sh
+sudo apt install python3-gpiozero
+/usr/bin/python3 -m grain.browser --gpio
+```
+
+Open the printed link to watch physical inputs alongside the browser controls.
+The buttons also work without a connected browser. Turn to navigate, tap to
+select, or hold the encoder for 0.6 seconds to open the menu. A hold suppresses
+the short press on release. The other buttons fire on press.
+
+For a Pi with a graphical desktop, use
+`/usr/bin/python3 -m grain.camera_test --arducam --gpio`.
+Omit `--gpio` to leave the pins unused. GPIO Zero is optional for normal
+desktop runs. With it installed, `python -m unittest tests.test_gpio` uses
+simulated pins.
+
+## Development
+
+See the [shared camera controller](docs/controller.md) for event handling, capture and shutdown.

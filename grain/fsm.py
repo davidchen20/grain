@@ -27,6 +27,9 @@ class Event(Enum):
     FATAL_ERROR = auto()
     POWER_OFF = auto()
     IDLE_TIMEOUT = auto()
+    SELECT_PRESET = auto()
+    TOGGLE_GRID = auto()
+    STOP = auto()
 
 class PreviewMode(Enum):
     UNFILTERED = auto()
@@ -57,6 +60,12 @@ class StateMachine:
 
     def handle_event(self, event: Event) -> None:
         match self.current_state, event:
+            case _, Event.STOP:
+                self.current_state = State.SHUTDOWN
+
+            case State.VIEWFINDER, Event.TOGGLE_GRID:
+                self.cycle_setting(MenuOption.GRID)
+
             case (State.VIEWFINDER | State.REVIEW | State.GALLERY | State.MENU, Event.SHUTTER):
                 self.capture_preset_index = self.selected_preset_index
                 self.current_state = State.CAPTURING
