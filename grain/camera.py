@@ -62,6 +62,7 @@ class Arducam:
     """Raspberry Pi CSI camera supported by Picamera2."""
 
     index: int = 0
+    shooting: dict = field(default_factory=dict, init=False)
     device: "Picamera2 | None" = field(default=None, init=False, repr=False)
 
     def start_preview(self):
@@ -94,6 +95,20 @@ class Arducam:
         assert self.device is not None
         return self.device.capture_array("main")
 
+    def set_shooting(self, exposure, iso, white_balance):
+        from libcamera import controls
+
+        device = self.device
+        requested = {
+            "ExposureValue": exposure,
+            "AnalogueGain": 0.0 if iso == "Auto" else iso / 100,
+            "AwbMode": getattr(controls.AwbModeEnum, white_balance),
+        }
+        self.shooting = {k: v for k, v in requested.items() if k in device.camera_controls}
+        if self.shooting:
+            device.set_controls(self.shooting)
+        return requested.keys() - self.shooting.keys()
+
     def capture_still(self) -> np.ndarray:
         """Switch to native sensor resolution for one RGB still, then resume preview."""
         self.start_preview()
@@ -103,7 +118,13 @@ class Arducam:
             main={"format": "BGR888", "size": device.sensor_resolution},
             buffer_count=1,
         )
-        return device.switch_mode_and_capture_array(config)
+        if self.shooting:
+            config["controls"].update(self.shooting)
+        try:
+            return device.switch_mode_and_capture_array(config)
+        finally:
+            if self.shooting:
+                device.set_controls(self.shooting)
 
     def end_preview(self):
         if self.device is not None:

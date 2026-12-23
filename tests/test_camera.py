@@ -51,3 +51,15 @@ class ArducamTests(unittest.TestCase):
         self.device.set_controls.assert_not_called()
         self.device.close.assert_called_once()
         self.assertIsNone(self.camera.device)
+
+    def test_shooting_controls_survive_still_switch(self):
+        self.device.camera_controls = {"AnalogueGain": None, "ExposureValue": None, "AwbMode": None}
+        config = {"controls": {}}
+        self.device.create_still_configuration.return_value = config
+        self.camera.start_preview()
+        self.camera.set_shooting(0.5, 400, "Cloudy")
+        self.camera.capture_still()
+        expected = {"AnalogueGain": 4, "ExposureValue": 0.5,
+                    "AwbMode": self.controls.AwbModeEnum.Cloudy}
+        self.assertEqual(config["controls"], expected)
+        self.device.set_controls.assert_called_with(expected)

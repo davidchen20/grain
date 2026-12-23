@@ -1,6 +1,7 @@
 """Desktop simulator for Grain's live viewfinder."""
 
 import argparse
+import shutil
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
@@ -13,7 +14,9 @@ from .framing import instant_frame, square_crop, stamp_date
 from .pipeline import process
 from .preset import load_preset
 from .storage import save_jpeg
-from .viewfinder import draw_ui
+from .viewfinder import draw_ui, draw_menu
+from .fsm import Event, State, StateMachine
+from .menu import MenuOption as Option
 
 LOOKS = ("modern-digicam", "sony-cyber-shot", "polaroid", "polaroid-bw", "raw")
 
@@ -43,7 +46,7 @@ def develop_still(photo, settings):
     return cv2.add(photo, cv2.resize(delta, (w, h)), dtype=cv2.CV_8U)
 
 
-def save_capture(frame, size, settings, instant=False, *, still=False):
+def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None):
     now = datetime.now()
     # Match the viewfinder aspect ratio without resizing the still.
     photo = square_crop(frame) if instant else crop(frame, size)
@@ -51,9 +54,10 @@ def save_capture(frame, size, settings, instant=False, *, still=False):
         photo = develop_still(photo, settings)
     elif settings is not None:
         photo = process(photo, settings, seed=42)
-    if instant:
+    if date_stamp or (date_stamp is None and instant):
         photo = photo.copy()
         stamp_date(photo, now.date())
+    if instant:
         photo = instant_frame(photo, seed=42)
     path = Path("prints") / now.strftime("grain-%Y%m%d-%H%M%S-%f.jpg")
     save_jpeg(path, photo, quality=95)
@@ -97,6 +101,127 @@ def render(frame, size, settings, label, grid=False, instant=False):
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def webcam_adjust(frame, exposure, iso, balance):
+    """Approximate shooting controls on webcams without portable manual controls."""
+    if (exposure, iso, balance) == (0, "Auto", "Auto"):
+        return frame
+    gains = {"Auto": (1, 1, 1), "Daylight": (1.04, 1, .96),
+             "Cloudy": (1.12, 1, .9), "Tungsten": (.8, 1, 1.25)}
+    gain = 2 ** exposure * (1 if iso == "Auto" else iso / 100)
+    table = np.arange(256)[:, None] * np.array(gains[balance]) * gain
+    return cv2.LUT(frame, np.clip(table, 0, 255).astype(np.uint8).reshape(256, 1, 3))
+
+
+def fit(size, ratio):
+    scale = min(size[0] / ratio[0], size[1] / ratio[1])
+    return tuple(max(1, round(n * scale)) for n in ratio)
+
+
+def storage_info():
+    try:
+        free = shutil.disk_usage("prints" if Path("prints").exists() else ".").free
+        return f"{free / 2**30:.1f} GiB free"
+    except OSError:
+        return "Unavailable"
+
+
+def run_preview(camera, machine, presets, args):
+    settings = machine.settings
+    keys = {ord("m"): Event.ENCODER_HOLD, ord("b"): Event.BACK,
+            ord("s"): Event.ENCODER_CW, ord(" "): Event.ENCODER_CW,
+            ord("w"): Event.ENCODER_CCW, 13: Event.ENCODER_PRESS,
+            10: Event.ENCODER_PRESS, ord("r"): Event.ENCODER_PRESS,
+            ord("c"): Event.SHUTTER}
+    show_label = True
+    last_input = monotonic()
+    last_controls = (0, "Auto", "Auto")
+    dirty = True
+    while machine.current_state != State.SHUTDOWN:
+        now = monotonic()
+        state = machine.current_state
+        idle = settings[Option.AUTO_OFF] * 60
+        if idle and now - last_input >= idle and state != State.CAPTURING:
+            machine.handle_event(Event.IDLE_TIMEOUT)
+            break
+        if state == State.REVIEW and now >= review_until:
+            machine.handle_event(Event.REVIEW_TIMEOUT)
+            continue
+
+        if state in (State.VIEWFINDER, State.CAPTURING):
+            index = machine.capture_preset_index if state == State.CAPTURING else machine.selected_preset_index
+            label = LOOKS[index]
+            instant = label in ("polaroid", "polaroid-bw")
+            ratio = settings[Option.ASPECT]
+            controls = (settings[Option.EXPOSURE], settings[Option.ISO], settings[Option.WHITE_BALANCE])
+            if args.arducam and controls != last_controls:
+                missing = camera.set_shooting(*controls)
+                if missing:
+                    print("Unsupported camera controls:", sorted(missing))
+                last_controls = controls
+            frame = camera.capture()
+            if not args.arducam:
+                frame = webcam_adjust(frame, *controls)
+            if state == State.CAPTURING and now >= shutter_at:
+                try:
+                    if args.arducam:
+                        frame = camera.capture_still()
+                    path, photo = save_capture(frame, ratio, presets[index], instant,
+                                               still=args.arducam, date_stamp=settings[Option.DATE])
+                    print(f"Saved {path}")
+                    review = print_preview(photo, args.size)
+                    del photo, frame
+                    machine.handle_event(Event.CAPTURE_SUCCESS)
+                    started = last_input = monotonic()
+                    review_until = started + settings[Option.REVIEW]
+                except (OSError, ValueError, RuntimeError, cv2.error) as error:
+                    print(f"Capture failed: {error}")
+                    machine.handle_event(Event.CAPTURE_FAILED)
+                dirty = True
+                continue
+            look = presets[index] if settings[Option.EFFECTS] else None
+            dims = args.size if instant else fit(args.size, ratio)
+            display = center(render(frame, dims, look, label if show_label else "",
+                                    settings[Option.GRID], instant), args.size)
+            if state == State.CAPTURING:
+                cv2.putText(display, str(int(np.ceil(shutter_at-now))), (12, 65),
+                            0, 1.2, (255, 255, 255), 2)
+            dirty = True
+        elif state == State.MENU and dirty:
+            display = cv2.resize(draw_menu(machine.selected_menu_index, settings, storage_info()), args.size)
+        elif state == State.REVIEW and dirty:
+            display = develop_print(review, args.size, now-started) if instant else center(review, args.size)
+        elif state == State.ERROR and dirty:
+            display = np.zeros((args.size[1], args.size[0], 3), np.uint8)
+            cv2.putText(display, "Capture failed - B to return", (8, 40), 0, .55, (255, 255, 255), 1)
+
+        if dirty:
+            brightness = settings[Option.BRIGHTNESS]
+            if brightness != 3:
+                display = cv2.convertScaleAbs(display, alpha=.4 + .2 * brightness)
+            cv2.imshow("Grain", cv2.resize(display, None, fx=args.scale, fy=args.scale,
+                                           interpolation=cv2.INTER_NEAREST))
+            dirty = state == State.REVIEW and instant and now - started < 1.2
+        key = cv2.waitKey(40 if state in (State.MENU, State.REVIEW, State.ERROR) else 1) & 255
+        if key in (27, ord("q")) or cv2.getWindowProperty("Grain", cv2.WND_PROP_VISIBLE) < 1:
+            break
+        if key == 255:
+            continue
+        last_input = monotonic()
+        dirty = True
+        if state == State.ERROR and key == ord("b"):
+            machine.handle_event(Event.ERROR_ACKNOWLEDGED)
+        elif state == State.REVIEW and key == ord(" "):
+            machine.handle_event(Event.BACK)
+        elif state == State.VIEWFINDER and key == ord("g"):
+            machine.cycle_setting(Option.GRID)
+        elif state == State.VIEWFINDER and key == ord("h"):
+            show_label = not show_label
+        elif key in keys:
+            machine.handle_event(keys[key])
+            if state != State.CAPTURING and machine.current_state == State.CAPTURING:
+                shutter_at = last_input + settings[Option.TIMER]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
@@ -110,58 +235,13 @@ def main():
         parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
     presets = [load_preset(name) for name in LOOKS]
     camera = Arducam(args.camera) if args.arducam else WebCamera(args.camera)
-    index = 0
-    grid = raw = False
-    show_label = True
-    developing = None
-    title = "Grain"
-    print("C: capture | Space: next look | R: raw | G: grid | H: label | Q: quit")
+    machine = StateMachine(len(LOOKS))
+    print("M: menu | W/S: rotate | Enter: select | B: back | C: capture | "
+          "Space: next look | R: live effects | G: grid | H: label | Q: quit")
     camera.start_preview()
     try:
-        cv2.namedWindow(title)
-        while True:
-            label = "raw" if raw else LOOKS[index]
-            frame = camera.capture()
-            settings = None if raw else presets[index]
-            instant = label in ("polaroid", "polaroid-bw")
-            if developing is not None and monotonic() - started >= 1.8:
-                developing = None
-            if developing is not None:
-                display = develop_print(developing, args.size, monotonic() - started)
-            else:
-                display = render(frame, args.size, settings, label if show_label else "", grid, instant)
-            cv2.imshow(title, cv2.resize(display, None, fx=args.scale, fy=args.scale,
-                                         interpolation=cv2.INTER_NEAREST))
-            key = cv2.waitKey(1) & 255
-            if key in (27, ord("q")) or cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) < 1:
-                break
-            if developing is not None:
-                if key == ord(" "):
-                    developing = None
-                continue
-            if key == ord("c"):
-                try:
-                    if args.arducam:
-                        path, photo = save_capture(
-                            camera.capture_still(), args.size, settings, instant, still=True
-                        )
-                    else:
-                        path, photo = save_capture(frame, args.size, settings, instant)
-                    if instant:
-                        developing = print_preview(photo, args.size)
-                        started = monotonic()
-                    print(f"Saved {path}")
-                except (OSError, ValueError, cv2.error) as error:
-                    print(f"Capture failed: {error}")
-            elif key == ord(" "):
-                index = (index + 1) % len(LOOKS)
-                raw = False
-            elif key == ord("r"):
-                raw = not raw
-            elif key == ord("g"):
-                grid = not grid
-            elif key == ord("h"):
-                show_label = not show_label
+        cv2.namedWindow("Grain")
+        run_preview(camera, machine, presets, args)
     finally:
         camera.end_preview()
         cv2.destroyAllWindows()

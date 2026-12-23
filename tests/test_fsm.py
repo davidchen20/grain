@@ -37,6 +37,8 @@ class StateMachineTests(unittest.TestCase):
             },
             State.SHUTDOWN: {},
         }
+        for state in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW, State.ERROR):
+            transitions[state][Event.IDLE_TIMEOUT] = State.SHUTDOWN
         for state in State:
             for event in Event:
                 with self.subTest(state=state, event=event):

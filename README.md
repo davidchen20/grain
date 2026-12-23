@@ -138,7 +138,22 @@ lists imx708. Grain enables continuous autofocus when available. Run
 and GUI-enabled OpenCV available. The headless build in requirements.txt
 cannot display the preview. For a USB Arducam recognized as a webcam, run
 `python -m grain.camera_test`. Add `--camera 1` to select the second camera.
-Press C to save a photo and Q to quit.
+Press **M** to open settings. Use **W/S** to move through Shooting, Display
+and System, **Enter** to cycle a value or select Power off, and **B** to return.
+Storage shows free space on the filesystem containing `prints`. Settings last
+until the app closes.
+
+In the viewfinder, Space or S advances the preset and W goes back. R toggles
+live effects, G toggles the grid and H toggles the label. C captures with the
+selected preset even when live effects are off. Choose the raw preset for an
+unfiltered JPEG. B or Space dismisses review. Q or Escape exits.
+
+The self timer and review duration are in seconds. Auto power off is in minutes.
+Both power options close the preview application and release the camera.
+The desktop simulator leaves the computer running. Brightness adjusts only
+the displayed image. Instant presets keep their square composition. Webcams
+simulate exposure, ISO and white balance in software. The Pi uses available
+camera controls with ISO 100 approximated as 1x analogue gain.
 
 ## Browser viewfinder on Raspberry Pi OS Lite
 

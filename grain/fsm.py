@@ -1,5 +1,8 @@
 from enum import Enum, auto
 
+from .menu import MENU, MenuOption
+
+
 class State(Enum):
     VIEWFINDER = auto()
     CAPTURING = auto()
@@ -23,6 +26,7 @@ class Event(Enum):
     ERROR_ACKNOWLEDGED = auto()
     FATAL_ERROR = auto()
     POWER_OFF = auto()
+    IDLE_TIMEOUT = auto()
 
 class PreviewMode(Enum):
     UNFILTERED = auto()
@@ -33,13 +37,23 @@ class StateMachine:
         if preset_count <= 0:
             raise ValueError("preset_count must be positive")
         self.current_state = State.VIEWFINDER
-        self.preview_mode = PreviewMode.UNFILTERED
+        self.settings = {item: item.choices[0] for item in MENU if item.choices}
+        self.selected_menu_index = 0
         self.preset_count = preset_count
         self.selected_preset_index = 0
         self.capture_preset_index = None
         self.show_photo_details = False
         self.photo_count = 0
         self.selected_photo_index = 0
+
+    @property
+    def preview_mode(self):
+        return PreviewMode.FILTERED if self.settings[MenuOption.EFFECTS] else PreviewMode.UNFILTERED
+
+    def cycle_setting(self, item: MenuOption):
+        if item.choices:
+            index = item.choices.index(self.settings[item])
+            self.settings[item] = item.choices[(index + 1) % len(item.choices)]
 
     def handle_event(self, event: Event) -> None:
         match self.current_state, event:
@@ -58,10 +72,18 @@ class StateMachine:
                 self.current_state = State.MENU
 
             case State.VIEWFINDER, Event.ENCODER_PRESS:
-                if self.preview_mode == PreviewMode.UNFILTERED:
-                    self.preview_mode = PreviewMode.FILTERED
+                self.cycle_setting(MenuOption.EFFECTS)
+
+            case State.MENU, Event.ENCODER_CW | Event.ENCODER_CCW:
+                step = 1 if event == Event.ENCODER_CW else -1
+                self.selected_menu_index = (self.selected_menu_index + step) % len(MENU)
+
+            case State.MENU, Event.ENCODER_PRESS:
+                item = MENU[self.selected_menu_index]
+                if item is MenuOption.POWER_OFF:
+                    self.current_state = State.SHUTDOWN
                 else:
-                    self.preview_mode = PreviewMode.UNFILTERED
+                    self.cycle_setting(item)
 
             case State.CAPTURING, Event.CAPTURE_SUCCESS:
                 self.current_state = State.REVIEW
@@ -79,6 +101,9 @@ class StateMachine:
 
             case State.GALLERY, Event.ENCODER_PRESS:
                 self.show_photo_details = not self.show_photo_details
+
+            case (State.VIEWFINDER | State.GALLERY | State.MENU | State.REVIEW | State.ERROR, Event.IDLE_TIMEOUT):
+                self.current_state = State.SHUTDOWN
 
             case State.MENU, Event.POWER_OFF:
                 self.current_state = State.SHUTDOWN
