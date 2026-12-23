@@ -62,3 +62,72 @@ class BrowserTests(unittest.TestCase):
                 client.close()
                 server.shutdown()
                 thread.join()
+
+    def test_remote_controls(self):
+        import json
+        from threading import Event
+
+        camera = Mock()
+        camera.capture.return_value = np.zeros((240, 320, 3), np.uint8)
+        release = Event()
+        camera.capture_still.side_effect = lambda: release.wait(3)
+        handler = viewfinder(camera, "token")
+        session = handler.controller
+        session.photos = lambda: ["grain-1.jpg", "grain-2.jpg"]
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            thread = Thread(target=server.serve_forever, args=(0.02,))
+            thread.start()
+            client = HTTPConnection(*server.server_address, timeout=5)
+
+            def send(action=None):
+                if action:
+                    client.request("POST", "/token/event/" + action)
+                else:
+                    client.request("GET", "/token/state")
+                with client.getresponse() as response:
+                    self.assertEqual(response.status, 200)
+                    return json.loads(response.read())
+
+            try:
+                client.request("POST", "/token/event/CAPTURE_SUCCESS")
+                self.assertEqual(client.getresponse().status, 400)
+                self.assertEqual(send("ENCODER_CW")["look"], "sony-cyber-shot")
+                self.assertTrue(send("ENCODER_PRESS")["effects"])
+                self.assertEqual(send("ENCODER_HOLD")["section"], "Shooting")
+                self.assertEqual(send("ENCODER_CW")["selected"], "ISO")
+                self.assertEqual(send("ENCODER_PRESS")["rows"][1][1], "100")
+                camera.set_shooting.return_value = set()
+                self.assertEqual(send("BACK")["state"], "VIEWFINDER")
+                client.request("GET", "/token/live?v=5")
+                with client.getresponse() as stream:
+                    self.assertEqual(stream.readline(), b"--frame\r\n")
+                camera.set_shooting.assert_called_with(0, 100, "Auto")
+                self.assertEqual(send("GALLERY")["photo"], "grain-2.jpg")
+                self.assertEqual(send("ENCODER_CCW")["photo"], "grain-1.jpg")
+                self.assertTrue(send("ENCODER_PRESS")["details"])
+                with patch("grain.browser.save_capture", return_value=(Path("grain-3.jpg"), None)) as save:
+                    self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
+                    self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
+                    release.set()
+                    session.worker.join(3)
+                    camera.capture_still.assert_called_once()
+                    self.assertIs(save.call_args.args[2], session.presets["sony-cyber-shot"])
+                    self.assertEqual(send()["state"], "REVIEW")
+                    self.assertEqual(send()["latest"], "grain-3.jpg")
+                    session.review_until = 0
+                    self.assertEqual(send()["state"], "VIEWFINDER")
+                camera.capture_still.side_effect = RuntimeError("busy")
+                send("SHUTTER")
+                session.worker.join(3)
+                self.assertEqual(send()["state"], "ERROR")
+                self.assertEqual(send("BACK")["state"], "VIEWFINDER")
+                send("ENCODER_HOLD")
+                send("ENCODER_CCW")
+                send("ENCODER_CCW")
+                self.assertEqual(send("ENCODER_PRESS")["state"], "SHUTDOWN")
+            finally:
+                release.set()
+                client.close()
+                server.shutdown()
+                thread.join()
+                session.close()

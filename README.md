@@ -171,10 +171,27 @@ from `hostname -I`. Keep the port and random path. Anyone with that link
 and network access can view and trigger the camera over plain HTTP.
 Keep it off the public internet. Ctrl+C stops the server.
 
+This runs over SSH without a graphical desktop. The browser controls one shared
+camera session. Reloading the page preserves the current settings until exit.
+
+| Browser input | Camera action |
+|---|---|
+| Left/right arrows or W/S | Previous/next preset, menu item or photograph |
+| Enter or tap Press / Hold | Toggle effects, change a setting or toggle gallery details |
+| M or hold Press / Hold for 600 ms | Open settings from the viewfinder |
+| C or orange shutter | Start capture, including from menu, review or gallery |
+| G | Open gallery, newest first |
+| B or Escape | Back to viewfinder or acknowledge a capture error |
+
+The timer counts down before exposure. During processing, additional shutter
+presses are ignored. Review ends automatically after the selected duration.
+Power off and the idle timer (five minutes by default) stop the browser server
+and release the camera. The Pi stays on for SSH. Restart the command to reconnect.
+
 Select a look and tap the orange shutter to save a JPEG in `prints/` on the Pi.
 The browser shows a 320×240 preview. The shutter briefly pauses preview to
-capture at native resolution and match the 4:3 preview with a center crop.
-A 4608×2592 still yields 3456×2592 pixels without resizing. Polaroid looks crop to a square
+capture at native resolution and match the selected aspect ratio with a center crop. At the default 4:3 ratio,
+a 4608×2592 still yields 3456×2592 pixels without resizing. Polaroid looks crop to a square
 and add a paper border. To limit memory use, Grain estimates the filter's
 changes on a copy up to 960 pixels wide and applies them to the original.
 Grain texture, sharpening and other effects can differ from desktop processing.
