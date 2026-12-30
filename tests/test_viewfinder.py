@@ -21,7 +21,7 @@ class ViewfinderTests(unittest.TestCase):
 
     @patch("grain.imaging.save_jpeg")
     def test_instant_print(self, save):
-        for name in ("polaroid", "polaroid-bw"):
+        for name in ("polaroid", "polaroid-bw", "polaroid-expired"):
             settings = load_preset(name)
             live = render(self.frame, self.size, settings, "", True, instant=True)
             self.assertTrue((live[:, :40] == 16).all())

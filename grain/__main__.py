@@ -7,6 +7,7 @@ import cv2
 
 from .devices.camera import FileCamera
 from .cleanup import clear
+from .compare import compare
 from .processing.framing import instant_frame, square_crop
 from .processing.pipeline import process
 from .preset import PRESETS, load_preset
@@ -15,9 +16,11 @@ from .storage import save_jpeg
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["compare"]:
+        return compare(argv[1:])
     if argv[:1] == ["clear"]:
         return clear(argv[1:])
-    parser = argparse.ArgumentParser(prog="grain", epilog="Preview cleanup with grain clear {input,prints}. Add --yes to delete.", description="Develop a photo into a camera-inspired JPEG.")
+    parser = argparse.ArgumentParser(prog="grain", epilog="Compare presets with grain compare -i input/. Preview cleanup with grain clear {input,prints}. Add --yes to delete.", description="Develop a photo into a camera-inspired JPEG.")
     parser.add_argument("-i", "--input", type=Path, required=True)
     parser.add_argument("-o", "--output", type=Path, required=True, help="New JPEG path")
     names = ", ".join(sorted(p.stem for p in PRESETS.glob("*.json")))

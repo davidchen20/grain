@@ -6,3 +6,4 @@ __pycache__/
 /prints/*
 !/prints/.gitkeep
 preview.cmd
+/comparisons/

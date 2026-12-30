@@ -30,6 +30,10 @@ class BrowserTests(unittest.TestCase):
                 data = client.getresponse().read()
                 image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
                 self.assertEqual(image.shape, (240, 320, 3))
+                client.request("GET", "/test/preview/polaroid-expired")
+                data = client.getresponse().read()
+                image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                np.testing.assert_allclose(image[:, :32], 16, atol=2)
                 for mode in ("fast", "effects"):
                     client.request("GET", f"/test/{mode}/modern-digicam")
                     with client.getresponse() as stream:

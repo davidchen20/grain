@@ -175,7 +175,7 @@ def viewfinder(camera, token, store=None):
             look = self.path.removeprefix(prefix)
             if not self.path.startswith(prefix) or look not in presets:
                 return self.reply(b"Not found", status=404)
-            instant = look in ("polaroid", "polaroid-bw")
+            instant = look.startswith("polaroid")
             try:
                 if action == "capture":
                     path = session.legacy_capture(look)

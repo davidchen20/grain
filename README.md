@@ -14,11 +14,28 @@ python -m unittest -v
 
 Use a new output filename for each export. Grain creates missing parent directories and refuses to overwrite files. JPEG quality defaults to 95 and accepts `--quality 1` through `--quality 100`. Set a nonnegative seed to repeat the grain pattern.
 
+## Compare presets
+
+```sh
+python -m grain compare --input input/
+python -m grain compare -i input/photo.jpg -o comparisons/round-2 --seed 42
+```
+
+Grain writes one labeled JPEG contact sheet per readable photo to
+`comparisons/` by default. It scans only the top level of a folder and
+prints the output paths. Repeated runs create numbered files.
+
+Raw appears first, followed by the other bundled presets alphabetically.
+Every tile uses the same framing and grain seed (default 42). The longest
+edge is capped at 640 pixels before processing. Grain, sharpening and glow
+can look different at full resolution. Instant presets omit the square crop,
+paper border and date so you can compare the same parts of each image.
+
 ## Looks
 
 - **modern-digicam** is the default. Warm midtones and broad, soft highlight glow. The old name `nostalgia-400` still works.
 - **sony-cyber-shot** takes inspiration from early Sony compacts. Expect cooler color, punchier saturation, crisp detail and brighter whites. It keeps the input resolution and does not emulate a particular model.
-- **neutral** preserves input pixels before JPEG compression.
+- **raw** preserves input pixels before JPEG compression.
 
 Copy a JSON file from `grain/presets/` and pass its path with `-p ./my-look.json`. All settings are optional. For example, this preset lifts the blacks, softens highlights and adds fine grain.
 
@@ -169,6 +186,10 @@ a message in the terminal. Restart to pick up new files. Add `--benchmark 5`
 to test the first readable scene without opening a window.
 
 ### Cameras and controls
+
+The desktop, LCD and browser share this filter order. Turning clockwise
+cycles through Modern Digicam, Sony Cyber-shot, Tungsten 800, Cinematic
+Dream, Polaroid, Polaroid B&W, Polaroid Expired and Raw, then wraps around.
 
 For the Arducam IMX708 ribbon module, check that `rpicam-hello --list-cameras`
 lists imx708. Grain enables continuous autofocus when available. Run

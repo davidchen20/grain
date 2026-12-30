@@ -6,7 +6,10 @@ from unittest.mock import Mock
 import cv2
 import numpy as np
 
-from grain.camera_test import run_preview
+from grain.camera_test import prepare, run_preview
+from grain.core.fsm import Event
+from grain.imaging import LOOKS
+from grain.preset import load_preset
 from grain.core.app import CameraApp
 from grain.devices.camera import SimulatedCamera
 
@@ -59,6 +62,23 @@ class SimulatorTests(unittest.TestCase):
         run_preview(app, display)
         self.assertEqual(seen, [100, 200, 100, 200])
         self.assertEqual(app.snapshot().preset, "raw")
+
+    def test_cycle_live_filters(self):
+        camera = SimulatedCamera()
+        camera.start_preview()
+        presets = {name: load_preset(name) for name in LOOKS}
+        app = CameraApp(presets, camera=camera, webcam=True, now=0)
+        self.addCleanup(app.close)
+        app.post(Event.ENCODER_PRESS)
+        for name in ("modern-digicam", "sony-cyber-shot", "tungsten-800", "cinematic-dream",
+                     "polaroid", "polaroid-bw", "polaroid-expired", "raw"):
+            snap = app.step(0)
+            self.assertEqual(snap.preset, name)
+            image = prepare(app.preview(), snap, presets)
+            width = 240 if name.startswith("polaroid") else 320
+            self.assertEqual(image.shape, (240, width, 3))
+            app.post(Event.ENCODER_CW)
+        self.assertEqual(app.step(0).preset, "modern-digicam")
 
     def test_invalid_inputs(self):
         with self.assertRaisesRegex(ValueError, "not found"):

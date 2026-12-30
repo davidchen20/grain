@@ -12,7 +12,10 @@ from .processing.pipeline import process
 from .storage import save_jpeg
 from .ui.viewfinder import draw_ui
 
-LOOKS = ("modern-digicam", "sony-cyber-shot", "polaroid", "polaroid-bw", "raw")
+LOOKS = (
+    "modern-digicam", "sony-cyber-shot", "tungsten-800", "cinematic-dream",
+    "polaroid", "polaroid-bw", "polaroid-expired", "raw",
+)
 
 
 def crop(frame, size):
