@@ -1,9 +1,9 @@
 import argparse
 from pathlib import Path
 
+from .storage import PHOTO_TYPES
+
 ROOT = Path(__file__).resolve().parents[1]
-PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff",
-               ".heic", ".heif", ".avif", ".dng"}
 
 
 def clear(argv):

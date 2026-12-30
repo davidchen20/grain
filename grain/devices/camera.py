@@ -4,6 +4,9 @@ from typing import TYPE_CHECKING, Protocol
 
 import cv2
 import numpy as np
+
+from ..storage import PHOTO_TYPES
+
 if TYPE_CHECKING:
     from picamera2 import Picamera2
 
@@ -23,6 +26,15 @@ class FileCamera:
         if frame is None:
             raise ValueError(f"Cannot read image {self.path}")
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+
+def _preview_size(frame):
+    h, w = frame.shape[:2]
+    scale = max(320 / w, 240 / h)
+    if scale >= 1:
+        return frame
+    return cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
 
 @dataclass
 class WebCamera:
@@ -57,10 +69,7 @@ class WebCamera:
             raise RuntimeError("Cannot capture frame")
 
         if preview:
-            h, w = frame.shape[:2]
-            scale = max(320 / w, 240 / h)
-            if scale < 1:
-                frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            frame = _preview_size(frame)
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
     def end_preview(self):
@@ -144,27 +153,70 @@ class Arducam:
 
 
 class SimulatedCamera:
-    """Static color chart with separate preview and still streams."""
-    fail_next = False
+    """Cache one scene at capture and preview resolutions."""
+
+    def __init__(self, source: Path | None = None):
+        self.source = source
+        self.paths = []
+        self.index = -1
+        self.fail_next = False
 
     def start_preview(self):
-        self.chart = np.zeros((960, 1280, 3), np.uint8)
+        if self.source is None:
+            self.full = self._chart()
+            self.small = _preview_size(self.full)
+            return
+        if self.source.is_dir():
+            self.paths = sorted(p for p in self.source.iterdir()
+                                if p.suffix.lower() in PHOTO_TYPES and p.is_file())
+        elif self.source.is_file():
+            self.paths = [self.source]
+        else:
+            raise ValueError(f"Photo or folder not found: {self.source}")
+        self.index = -1
+        self.change_scene(1)
+
+    def change_scene(self, step):
+        # Skip broken files once, keeping only the selected photo in memory.
+        while self.paths:
+            index = (self.index + step) % len(self.paths)
+            if index == self.index:
+                return
+            path = self.paths[index]
+            try:
+                frame = FileCamera(path).capture()
+            except (ValueError, cv2.error):
+                print(f"Skipping unreadable photo: {path}")
+                self.paths.pop(index)
+                if index < self.index:
+                    self.index -= 1
+                continue
+            self.full = frame
+            self.small = _preview_size(frame)
+            self.index = index
+            print(f"Scene {index + 1}/{len(self.paths)}: {path.name}")
+            return
+        raise ValueError(f"No readable photos in {self.source}")
+
+    @staticmethod
+    def _chart():
+        chart = np.zeros((960, 1280, 3), np.uint8)
         for i, color in enumerate(((230, 190, 120), (196, 78, 60), (40, 124, 118),
                                    (55, 72, 106), (230, 223, 206))):
-            self.chart[:, i*256:(i+1)*256] = color
+            chart[:, i*256:(i+1)*256] = color
         for radius in range(240, 0, -30):
             shade = radius // 30 * 30
-            cv2.circle(self.chart, (640, 480), radius, (shade,) * 3, -1)
-        self.small = cv2.resize(self.chart, (320, 240), interpolation=cv2.INTER_AREA)
+            cv2.circle(chart, (640, 480), radius, (shade,) * 3, -1)
+        return chart
 
     def capture(self):
         if self.fail_next:
             self.fail_next = False
             raise RuntimeError("Simulated shutter failure")
-        return self.chart
+        return self.full
 
     def capture_preview(self):
         return self.small
 
     def end_preview(self):
-        self.chart = self.small = None
+        self.full = self.small = None

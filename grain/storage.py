@@ -3,6 +3,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff",
+               ".heic", ".heif", ".avif", ".dng"}
+
 
 def save_jpeg(path: Path, rgb: np.ndarray, quality: int) -> None:
     if path.suffix.lower() not in {".jpg", ".jpeg"}:

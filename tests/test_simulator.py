@@ -1,0 +1,70 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+import cv2
+import numpy as np
+
+from grain.camera_test import run_preview
+from grain.core.app import CameraApp
+from grain.devices.camera import SimulatedCamera
+
+
+class SimulatorTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def photo(self, name, color):
+        path = self.root / name
+        self.assertTrue(cv2.imwrite(str(path), np.full((480, 640, 3), color, np.uint8)))
+        return path
+
+    def test_single_photo_and_full_size_capture(self):
+        path = self.photo("scene.png", (12, 64, 200))
+        original = path.read_bytes()
+        camera = SimulatedCamera(path)
+        app = CameraApp({"raw": None}, camera=camera, webcam=True)
+        self.addCleanup(app.close)
+        camera.start_preview()
+        preview = app.preview()
+        self.assertEqual(preview.shape, (240, 320, 3))
+        np.testing.assert_array_equal(preview[0, 0], [200, 64, 12])
+        camera.change_scene(1)
+        self.assertIs(camera.capture_preview(), preview)
+        output = app.shoot("raw", app.snapshot().settings, directory=self.root / "prints")
+        self.assertEqual(cv2.imread(str(output)).shape, (480, 640, 3))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_scene_keys_skip_corrupt_files_and_wrap(self):
+        self.photo("c.PNG", 200)
+        self.photo("a.png", 100)
+        (self.root / "b.jpg").write_bytes(b"broken")
+        (self.root / "notes.txt").write_text("ignored")
+        camera = SimulatedCamera(self.root)
+        app = CameraApp({"raw": None}, camera=camera, webcam=True)
+        self.addCleanup(app.close)
+        camera.start_preview()
+        display = Mock()
+        keys = iter("]][q")
+        seen = []
+
+        def poll(delay):
+            seen.append(int(camera.capture_preview()[0, 0, 0]))
+            return ord(next(keys))
+
+        display.poll.side_effect = poll
+        run_preview(app, display)
+        self.assertEqual(seen, [100, 200, 100, 200])
+        self.assertEqual(app.snapshot().preset, "raw")
+
+    def test_invalid_inputs(self):
+        with self.assertRaisesRegex(ValueError, "not found"):
+            SimulatedCamera(self.root / "missing").start_preview()
+        with self.assertRaisesRegex(ValueError, "No readable photos"):
+            SimulatedCamera(self.root).start_preview()
+        (self.root / "bad.png").write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "No readable photos"):
+            SimulatedCamera(self.root).start_preview()

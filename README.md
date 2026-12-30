@@ -149,6 +149,25 @@ saving JPEGs under `prints/`. Press **F** in the simulated viewfinder for
 a failed capture and **B** to recover. Use `--scale 1` to inspect actual
 pixels. Scaling affects only the desktop window and defaults to 2×.
 
+### Simulate real photos
+
+With the desktop environment active, choose a folder or a single file.
+
+```bash
+python -m grain.camera_test --simulate --input input/
+python -m grain.camera_test --simulate --input input/scene.jpg
+```
+
+In the viewfinder, **[** and **]** move between scenes in filename order
+and wrap at either end. **W/S** changes the filter while keeping the scene.
+Press **R** to toggle live effects and **C** to save a new JPEG under
+`prints/`. Grain keeps a reduced preview and applies the selected crop
+and filter to the full-resolution source. Originals stay untouched.
+
+Only top-level photos are considered. Unreadable files are skipped with
+a message in the terminal. Restart to pick up new files. Add `--benchmark 5`
+to test the first readable scene without opening a window.
+
 ### Cameras and controls
 
 For the Arducam IMX708 ribbon module, check that `rpicam-hello --list-cameras`

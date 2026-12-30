@@ -141,7 +141,12 @@ def run_preview(app, display: Display):
             key = display.poll(5 if state == State.VIEWFINDER else 40)
             if key in (27, ord("q")):
                 break
-            if key == ord("f") and isinstance(camera, SimulatedCamera) and state == State.VIEWFINDER:
+            if (state == State.VIEWFINDER and isinstance(camera, SimulatedCamera)
+                    and camera.paths and key in (ord("["), ord("]"))):
+                camera.change_scene(1 if key == ord("]") else -1)
+                revision = None  # Discard any in-flight preview of the previous scene.
+                app.last_input = monotonic()
+            elif key == ord("f") and isinstance(camera, SimulatedCamera) and state == State.VIEWFINDER:
                 camera.fail_next = True
                 app.post(Event.SHUTTER)
             elif key == ord("h") and state == State.VIEWFINDER:
@@ -158,7 +163,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
     source = parser.add_mutually_exclusive_group()
-    source.add_argument("--simulate", action="store_true", help="Use a built-in color chart")
+    source.add_argument("--simulate", action="store_true", help="Use a color chart or --input photos")
+    parser.add_argument("--input", type=Path, metavar="PATH", help="Simulate a photo or folder")
     source.add_argument("--arducam", action="store_true", help="Use a Raspberry Pi CSI camera via Picamera2")
     parser.add_argument("--display", choices=("desktop", "st7789"), default="desktop")
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
@@ -166,18 +172,23 @@ def main():
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
+    if args.input and not args.simulate:
+        parser.error("--input requires --simulate")
     if min(args.scale, args.spi_hz) < 1 or (args.benchmark is not None and args.benchmark < 1):
         parser.error("Scale, SPI speed and sample count must be positive")
     if (not args.benchmark and args.display == "desktop" and
             hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework()):
         parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
     presets = {name: load_preset(name) for name in LOOKS}
-    camera = SimulatedCamera() if args.simulate else (
+    camera = SimulatedCamera(args.input) if args.simulate else (
         Arducam(args.camera) if args.arducam else WebCamera(args.camera))
     store = None if args.benchmark else SettingsStore(LOOKS)
     app = CameraApp(presets, store, camera=camera, webcam=not args.arducam)
     try:
-        camera.start_preview()
+        try:
+            camera.start_preview()
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
         if args.benchmark:
             return benchmark(app, args.benchmark)
         if args.gpio:
@@ -185,6 +196,8 @@ def main():
         if args.display == "desktop":
             print("A: gallery | M: menu | W/S: rotate | Enter: select | B: back | C: capture | "
                   "Space: next look | R: live effects | G: grid | H: info | Q: quit")
+            if args.input:
+                print("[ / ]: previous / next scene")
             app.display = DesktopDisplay(args.scale)
         else:
             app.display = ST7789Display(args.spi_hz)
