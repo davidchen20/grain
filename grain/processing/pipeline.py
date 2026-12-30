@@ -87,6 +87,9 @@ def quantize(rgb):
 
 
 def process(frame, settings, seed=None):
+    """Render RGB pixels. An empty preset returns the input array by reference."""
+    if not settings:
+        return frame
     if settings.get("pipeline") == "film":
         return quantize(film.render(frame, settings, seed))
     if settings.get("pipeline") == "digicam":

@@ -3,6 +3,7 @@
 import shutil
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 
 import cv2
 import numpy as np
@@ -11,6 +12,8 @@ from .processing.framing import instant_frame, square_crop, stamp_date
 from .processing.pipeline import process
 from .storage import save_jpeg
 from .ui.viewfinder import draw_ui
+
+STILL_GRADE_LIMIT = 960
 
 LOOKS = (
     "modern-digicam", "sony-cyber-shot", "tungsten-800", "cinematic-dream",
@@ -33,9 +36,9 @@ def develop_still(photo, settings):
     if not settings:
         return photo
     h, w = photo.shape[:2]
-    if max(h, w) <= 960:
+    if max(h, w) <= STILL_GRADE_LIMIT:
         return process(photo, settings, seed=42)
-    scale = 960 / max(h, w)
+    scale = STILL_GRADE_LIMIT / max(h, w)
     small = cv2.resize(photo, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     graded = process(small, settings, seed=42)
     # Transfer signed changes, retaining the original sensor's fine detail.
@@ -43,8 +46,11 @@ def develop_still(photo, settings):
     return cv2.add(photo, cv2.resize(delta, (w, h)), dtype=cv2.CV_8U)
 
 
-def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None, directory=Path("prints")):
+def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None,
+                 directory=Path("prints"), metrics=None):
     now = datetime.now()
+    if metrics is not None:
+        started = monotonic()
     # Match the viewfinder aspect ratio without resizing the still.
     photo = square_crop(frame) if instant else crop(frame, size)
     if still:
@@ -56,6 +62,9 @@ def save_capture(frame, size, settings, instant=False, *, still=False, date_stam
         stamp_date(photo, now.date())
     if instant:
         photo = instant_frame(photo, seed=42)
+    if metrics is not None:
+        metrics["development"] = monotonic() - started
+        metrics["size"] = photo.shape[1::-1]
     path = directory / now.strftime("grain-%Y%m%d-%H%M%S-%f.jpg")
     save_jpeg(path, photo, quality=95)
     return path, photo
@@ -87,12 +96,34 @@ def develop_print(print_bgr, size, elapsed):
     return center(image, size)
 
 
-def prepare_preview(frame, size, settings, instant=False):
+def preview_settings(settings, size, instant, capture_size=None):
+    """Approximate the attenuation of pixel-scale effects when a still is reduced."""
+    if not settings:
+        return settings
+    w, h = (min(size),) * 2 if instant else size
+    if capture_size is None:
+        # CSI develops its color changes on a reduced copy of the sensor frame.
+        scale = max(w, h) / STILL_GRADE_LIMIT
+    else:
+        scale = max(w / capture_size[0], h / capture_size[1])
+    if scale >= 1:
+        return settings
+    adjusted = settings.copy()
+    if "grain" in settings:
+        # Blurred film grain is spatially correlated and survives resizing better.
+        factor = scale ** 0.5 if settings.get("pipeline") == "film" else scale
+        adjusted["grain"] *= factor
+    if "sharpening" in settings:
+        adjusted["sharpening"] *= scale
+    return adjusted
+
+
+def prepare_preview(frame, size, settings, instant=False, capture_size=None):
     source = square_crop(frame) if instant else crop(frame, size)
     dims = (min(size),) * 2 if instant else size
     rgb = source if source.shape[1::-1] == dims else cv2.resize(source, dims, interpolation=cv2.INTER_AREA)
     if settings is not None:
-        rgb = process(rgb, settings, seed=42)
+        rgb = process(rgb, preview_settings(settings, size, instant, capture_size), seed=42)
 
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 

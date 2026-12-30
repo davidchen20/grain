@@ -35,7 +35,7 @@ paper border and date so you can compare the same parts of each image.
 
 - **modern-digicam** is the default. Warm midtones and broad, soft highlight glow. The old name `nostalgia-400` still works.
 - **sony-cyber-shot** takes inspiration from early Sony compacts. Expect cooler color, punchier saturation, crisp detail and brighter whites. It keeps the input resolution and does not emulate a particular model.
-- **raw** preserves input pixels before JPEG compression.
+- **raw** preserves input pixels before JPEG compression. The old name `neutral` still works.
 
 Copy a JSON file from `grain/presets/` and pass its path with `-p ./my-look.json`. All settings are optional. For example, this preset lifts the blacks, softens highlights and adds fine grain.
 
@@ -76,15 +76,13 @@ Use a preset on its own to keep the full image. Add `--frame instant` to center-
 
 ```sh
 python -m grain -i photo.jpg -o prints/full.jpg -p polaroid
-python -m grain -i photo.jpg -o prints/instant.jpg -p polaroid-summer --frame instant --seed 42
+python -m grain -i photo.jpg -o prints/instant.jpg -p polaroid-expired --frame instant --seed 42
 python -m grain -i photo.jpg -o prints/dated.jpg -p cinematic-dream --frame instant --date 2026-12-19
 ```
 
 | Preset | Look |
 | --- | --- |
 | polaroid | Cool blue shadows, creamy whites, rich reds and softened print detail |
-| polaroid-summer | Bright, warm colors and faded blacks |
-| polaroid-night | Cool shadows, strong contrast and darker corners |
 | polaroid-expired | Uneven color, magenta shadows and heavier grain |
 | polaroid-bw | Soft monochrome with pronounced grain |
 
@@ -253,17 +251,75 @@ Check orientation and colors with `--simulate` in place of `--arducam`.
 At the default 8 MHz a full frame takes at least 154 ms on the wire
 (about 6.5 fps maximum). The panel backend needs no desktop session.
 
+### Reliability checks
+
+Run `python -m unittest discover` for the regression suite. The browser tests
+bind to localhost. Install the optional `gpiozero` package to include simulated
+pin tests. The suite exercises shutter bursts, disk-full recovery and browsing
+past corrupted JPEGs without needing a camera, LCD or desktop window.
+
+On Linux, run `python -m tests.soak --cycles 250` to cycle all eight filters
+over 2,000 simulated frames with 25 temporary JPEG captures. The script
+samples current resident memory from `/proc/self/status`. Compare samples
+80 cycles (640 frames) apart to match the same capture preset. These samples
+can reveal sustained growth but do not measure transient memory peaks.
+
+### Check preview accuracy
+
+```bash
+python -m grain.accuracy
+python -m grain.accuracy --input input/test2.jpg --output comparisons/market-accuracy.jpg
+```
+
+The headless check uses the simulated chart or a single photo and runs all
+eight filters with live effects on. It writes temporary full-resolution JPEGs,
+decodes them, removes instant paper margins and resizes the saved image to
+match the preview. The optional sheet shows the live image, saved image and
+absolute pixel difference magnified 4×. UI overlays and LCD quantization
+are excluded. Large source photos can take several minutes.
+
+MAE is mean absolute channel error on a 0–255 scale. Smooth is the same
+metric after blurring both images with a two-pixel Gaussian sigma. Detail
+delta is the difference in mean absolute high-frequency residual. Positive
+values indicate more fine texture in the preview, including grain and edges.
+Preview grain and sharpening are scaled for the expected reduction in size.
+This is an approximation. The CSI path assumes the 960-pixel grading limit.
+
+### Profile a filter
+
+```bash
+python -m grain.profile --preset tungsten-800 --frames 20
+python -m grain.profile --preset cinematic-dream --sort cumtime --output dream.prof
+python -m pstats dream.prof
+```
+
+[grain/profile.py](grain/profile.py) runs the current filter on the simulated
+chart with seed 42, including the first frame. It prints the top 20 functions
+by time spent directly in each function (`tottime`). Use `cumtime` to include
+calls to other functions. The optional file contains the full profile.
+Camera setup, UI and saving JPEGs are outside the profiled loop.
+
 ### Benchmark
 
 ```bash
 python -m grain.camera_test --simulate --benchmark 20
+python -m grain.camera_test --simulate --benchmark 10 --all-presets
 ```
 
 Omit `--simulate` for webcam timings or replace it with `--arducam` for CSI.
-After one warmup, the headless benchmark reports median and p95 times for
-preview acquisition, filtered processing, UI drawing and still acquisition
-through JPEG write. It uses Modern Digicam with default settings and temporary
-storage. Input polling and the self timer are excluded. Only the simulated ST7789 mode includes a display measurement.
+See the [desktop color chart baseline](docs/benchmark-baseline.txt) for sample results.
+By default the benchmark uses Modern Digicam. Add `--all-presets` to run
+each filter in a separate process with fresh camera startup and independent
+peak resident memory (RSS, including Python, OpenCV and camera buffers).
+RSS is unavailable on platforms without the resource module.
+
+Each run discards one warmup, then reports median and p95 times. Preview
+total includes acquisition, effects, UI and optional simulated LCD transfer.
+The FPS ceiling is the reciprocal of the median total, excluding window
+updates and polling. Still processing includes cropping, grading and any
+instant frame. Capture to JPEG includes that work plus camera read and
+writing a temporary JPEG. These stages overlap in the report, so don't
+add them together. Benchmarking uses default settings and leaves no prints.
 Simulated acquisition reads a cached frame. Webcam preview is downsampled
 after reading, while stills retain the stream's negotiated resolution.
 

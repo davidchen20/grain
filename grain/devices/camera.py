@@ -69,6 +69,7 @@ class WebCamera:
             raise RuntimeError("Cannot capture frame")
 
         if preview:
+            self.capture_size = frame.shape[1::-1]
             frame = _preview_size(frame)
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
@@ -163,8 +164,7 @@ class SimulatedCamera:
 
     def start_preview(self):
         if self.source is None:
-            self.full = self._chart()
-            self.small = _preview_size(self.full)
+            self._set_frame(self._chart())
             return
         if self.source.is_dir():
             self.paths = sorted(p for p in self.source.iterdir()
@@ -191,12 +191,16 @@ class SimulatedCamera:
                 if index < self.index:
                     self.index -= 1
                 continue
-            self.full = frame
-            self.small = _preview_size(frame)
+            self._set_frame(frame)
             self.index = index
             print(f"Scene {index + 1}/{len(self.paths)}: {path.name}")
             return
         raise ValueError(f"No readable photos in {self.source}")
+
+    def _set_frame(self, frame):
+        self.full = frame
+        self.capture_size = frame.shape[1::-1]
+        self.small = _preview_size(frame)
 
     @staticmethod
     def _chart():

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 PRESETS = Path(__file__).with_name("presets")
-ALIASES = {"nostalgia-400": "modern-digicam"}
+ALIASES = {"neutral": "raw", "nostalgia-400": "modern-digicam"}
 HUES = {"red": 0, "orange": 30, "yellow": 60, "green": 120, "cyan": 180,
         "blue": 240, "purple": 275, "magenta": 310}
 SHARED_RANGES = {"grain_size": (0.4, 5), "grain_roughness": (0, 1),

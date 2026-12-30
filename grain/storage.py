@@ -17,8 +17,15 @@ def save_jpeg(path: Path, rgb: np.ndarray, quality: int) -> None:
     if not ok:
         raise ValueError("JPEG encoding failed")
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as stream:
-        stream.write(data)
+    # Only clean up a file we created, including failures on buffered close.
+    stream = path.open("xb")
+    try:
+        with stream:
+            if stream.write(data) != data.nbytes:
+                raise OSError("Incomplete JPEG write")
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def photos():

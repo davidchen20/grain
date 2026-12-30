@@ -1,6 +1,7 @@
 """Desktop simulator for Grain's live viewfinder."""
 
 import argparse
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -37,59 +38,72 @@ def message(size, text):
 def load_photo(path, size):
     if path is None:
         return None
-    image = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_2)
+    try:
+        image = cv2.imread(str(path), cv2.IMREAD_REDUCED_COLOR_2)
+    except cv2.error:
+        return None
     if image is None:
         return None
     return cv2.resize(image, fit(size, image.shape[1::-1]), interpolation=cv2.INTER_AREA)
 
 
-def prepare(frame, snap, presets):
+def prepare(frame, snap, presets, capture_size=None):
     instant = snap.preset.startswith("polaroid")
     dims = SIZE if instant else fit(SIZE, snap.settings[Option.ASPECT])
     look = presets[snap.preset] if snap.settings[Option.EFFECTS] else None
-    return prepare_preview(frame, dims, look, instant)
+    return prepare_preview(frame, dims, look, instant, capture_size)
 
 
 def preview(app, snap):
     frame = app.preview(snap.revision)
     if frame is not None:
-        return prepare(frame, snap, app.presets)
+        return prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
 
 
-def benchmark(app, samples, panel=None):
-    transfers = []
-    app.post(Event.ENCODER_PRESS)  # benchmark with effects enabled
+def peak_memory():
+    try:
+        import resource
+    except ImportError:
+        return "unavailable"
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return f"{peak / (1024**2 if sys.platform == 'darwin' else 1024):.1f} MiB"
+
+
+def benchmark(app, samples, panel=None, look=LOOKS[0]):
+    app.post(Event.SELECT_PRESET, look)
+    app.post(Event.ENCODER_PRESS)  # default settings start with effects off
     snap = app.step(monotonic())
     results = []
+    metrics = {}
     with TemporaryDirectory() as folder:
         for i in range(samples + 1):
             start = monotonic()
             frame = app.preview()
             acquired = monotonic()
-            image = prepare(frame, snap, app.presets)
+            image = prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
             processed = monotonic()
             image = center(viewfinder(image, snap, True), SIZE)
             rendered = monotonic()
             if panel:
                 panel.transfer(image)
             displayed = monotonic() if panel else rendered
-            path = app.shoot(snap.preset, snap.settings, directory=Path(folder))
+            path = app.shoot(snap.preset, snap.settings, directory=Path(folder), metrics=metrics)
             saved = monotonic()
+            path.unlink()
             if i:
-                results.append([acquired - start, processed - acquired, rendered - processed,
-                                saved - displayed])
+                result = {"Acquisition": acquired - start, "Processing": processed - acquired,
+                          "UI": rendered - processed, "Still processing": metrics["development"],
+                          "Capture to JPEG": saved - displayed, "Preview total": displayed - start}
                 if panel:
-                    transfers.append(displayed - rendered)
-            if i < samples:
-                path.unlink()
-        still = cv2.imread(str(path))
-    print(snap.preset, "preview", frame.shape[1::-1], "JPEG", still.shape[1::-1])
-    stages = dict(zip(("Acquisition", "Processing", "UI", "Capture to JPEG"), np.array(results).T))
-    if panel:
-        stages["Simulated LCD"] = np.array(transfers)
-    for name, seconds in stages.items():
-        times = seconds * 1000
+                    result["Simulated LCD"] = displayed - rendered
+                results.append(result)
+    peak = peak_memory()
+    print(snap.preset, "source preview", frame.shape[1::-1], "display", SIZE, "JPEG", metrics["size"])
+    for name in results[0]:
+        times = np.array([row[name] for row in results]) * 1000
         print(f"{name:16} median {np.median(times):7.2f} ms   p95 {np.percentile(times, 95):7.2f} ms")
+    fps = 1 / np.median([row["Preview total"] for row in results])
+    print(f"Preview ceiling {fps:.1f} fps   Peak RSS {peak}\n")
 
 
 def run_preview(app, display: Display):
@@ -179,9 +193,13 @@ def main():
     parser.add_argument("--display", choices=("desktop", "simulated-st7789", "st7789"), default="desktop")
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
     parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
+    parser.add_argument("--all-presets", action="store_true",
+                        help="Run --benchmark in a fresh process for each camera preset")
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
+    if args.all_presets and not args.benchmark:
+        parser.error("--all-presets requires --benchmark SAMPLES")
     if args.input and not args.simulate:
         parser.error("--input requires --simulate")
     if min(args.scale, args.spi_hz) < 1 or (args.benchmark is not None and args.benchmark < 1):
@@ -189,6 +207,21 @@ def main():
     if (not args.benchmark and args.display != "st7789" and
             hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework()):
         parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
+    if args.all_presets:
+        # Each process gets an independent peak RSS and releases its camera before the next.
+        from multiprocessing import get_context
+        context = get_context("spawn")
+        for look in LOOKS:
+            worker = context.Process(target=run, args=(args, look))
+            worker.start()
+            worker.join()
+            if worker.exitcode:
+                raise SystemExit(worker.exitcode)
+    else:
+        run(args, LOOKS[0])
+
+
+def run(args, look):
     presets = {name: load_preset(name) for name in LOOKS}
     camera = SimulatedCamera(args.input) if args.simulate else (
         Arducam(args.camera) if args.arducam else WebCamera(args.camera))
@@ -198,14 +231,14 @@ def main():
         try:
             camera.start_preview()
         except (ValueError, OSError) as error:
-            parser.error(str(error))
+            raise SystemExit(str(error)) from error
         panel = None
         if args.display == "simulated-st7789":
             panel = SimulatedPanel(args.spi_hz)
             print(f"RGB565 at {args.spi_hz} Hz: {panel.seconds * 1000:.2f} ms/frame, "
                   f"{1 / panel.seconds:.2f} fps wire limit")
         if args.benchmark:
-            return benchmark(app, args.benchmark, panel)
+            return benchmark(app, args.benchmark, panel, look)
         if args.gpio:
             app.gpio = GPIOControls(app.post)
         if args.display != "st7789":

@@ -4,8 +4,9 @@ import cv2
 import numpy as np
 
 from .lut import apply_lut, read_cube
-from .optics import scatter, vignette
-from .color import development, expose, grade_block
+from .optics import peak_channel, scatter, vignette
+from .color import development, expose, grade_block, tone_curve
+from .noise import noise_fields
 
 
 def response(x, points):
@@ -25,11 +26,7 @@ def response(x, points):
 
 
 def tone_table(settings):
-    linear = np.linspace(0, 1, 16385, dtype=np.float32)
-    encoded = np.where(linear <= 0.0031308, 12.92 * linear,
-                       1.055 * linear ** (1 / 2.4) - 0.055)
-    x = (encoded - 0.5) * settings.get("contrast", 1) + 0.5
-    return response(x, settings.get("curve", [0, 1])).astype(np.float32)
+    return tone_curve(tuple(settings.get("curve", (0, 1))), settings.get("contrast", 1), response)
 
 
 def apply_response(block, table):
@@ -72,27 +69,32 @@ def soften(rgb, sigma):
     # Preserve high-contrast edges while attenuating low-contrast detail.
     blurred = cv2.GaussianBlur(rgb, (0, 0), sigma)
     blurred -= rgb
-    residual = np.abs(blurred).max(axis=2)
+    residual = peak_channel(np.abs(blurred))
     rgb += blurred * (0.65 / (1 + (residual / 0.08)**2))[..., None]
     return rgb
 
 
-def add_grain(rgb, settings, seed):
+def _grain_fields(shape, seed, size, rough, color):
     rng = np.random.default_rng(seed)
-    size = settings.get("grain_size", 1.2)
-    rough = settings.get("grain_roughness", 0.45)
-    chroma = settings.get("grain_chroma", 0)
-    y = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
-    amplitude = settings["grain"] * (0.15 + 3.4 * y * (1 - y))
 
     def field(scale):
-        noise = rng.standard_normal(y.shape, dtype=np.float32)
+        noise = rng.standard_normal(shape, dtype=np.float32)
         noise = cv2.GaussianBlur(noise, (0, 0), size * scale)
         noise -= noise.mean()
         return noise / max(float(noise.std()), 1e-5)
 
-    mono = (1 - rough) * field(0.38) + rough * field(0.92)
-    rgb += (amplitude * mono * (1 - chroma))[..., None]
-    if chroma:
-        for channel in range(3):
-            rgb[..., channel] += amplitude * chroma * field(0.55)
+    yield (1 - rough) * field(0.38) + rough * field(0.92)
+    if color:
+        for _ in range(3):
+            yield field(0.55)
+
+
+def add_grain(rgb, settings, seed):
+    y = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
+    amplitude = settings["grain"] * (0.15 + 3.4 * y * (1 - y))
+    chroma = settings.get("grain_chroma", 0)
+    fields = noise_fields(_grain_fields, y.shape, seed, settings.get("grain_size", 1.2),
+                          settings.get("grain_roughness", 0.45), bool(chroma))
+    rgb += (amplitude * next(fields) * (1 - chroma))[..., None]
+    for channel, field in enumerate(fields):
+        rgb[..., channel] += amplitude * chroma * field

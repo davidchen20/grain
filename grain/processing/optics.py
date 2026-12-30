@@ -13,9 +13,17 @@ def diffuse(mask, sigma):
     return cv2.resize(cv2.GaussianBlur(small, (0, 0), sigma * scale), (w, h))
 
 
+def peak_channel(rgb):
+    # Avoid the generic reduction over millions of short, three-element rows.
+    peak = np.maximum(rgb[..., 0], rgb[..., 1])
+    return np.maximum(peak, rgb[..., 2], out=peak)
+
+
 def scatter(rgb, settings):
+    if not (settings.get("bloom") or settings.get("halation")):
+        return
     # Peak channel keeps saturated neon visible even at low perceived luma.
-    peak = rgb.max(axis=2)
+    peak = peak_channel(rgb)
     side = min(peak.shape)
     for effect, default in (("bloom", 0.72), ("halation", 0.8)):
         amount = settings.get(effect, 0)

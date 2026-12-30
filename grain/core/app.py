@@ -169,13 +169,13 @@ class CameraApp:
                 return None
             return self._read(snap.settings)
 
-    def shoot(self, look, settings, *, directory=Path("prints")):
+    def shoot(self, look, settings, *, directory=Path("prints"), metrics=None):
         with self.camera_lock:
             frame = self._read(settings, still=True)
         preset = self.presets[look] if self.presets is not None else load_preset(look)
         path, _ = save_capture(frame, settings[Option.ASPECT], preset,
                                look.startswith("polaroid"), still=not self.webcam,
-                               date_stamp=settings[Option.DATE], directory=directory)
+                               date_stamp=settings[Option.DATE], directory=directory, metrics=metrics)
         return path
 
     def _capture(self, look, settings):

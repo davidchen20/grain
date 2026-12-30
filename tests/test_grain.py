@@ -11,7 +11,7 @@ from grain.__main__ import main
 from grain.devices.camera import FileCamera
 from grain.processing.framing import instant_frame, square_crop
 from grain.processing.pipeline import glow, process
-from grain.preset import load_preset
+from grain.preset import PRESETS, load_preset
 from grain.storage import save_jpeg
 
 
@@ -82,12 +82,14 @@ class GrainTests(unittest.TestCase):
                 load_preset(path)
 
     def test_instant_presets(self):
-        for suffix in ("", "-summer", "-night", "-expired", "-bw"):
-            settings = load_preset("polaroid" + suffix)
+        names = {path.stem for path in PRESETS.glob("polaroid*.json")}
+        self.assertTrue({"polaroid", "polaroid-expired", "polaroid-bw"} <= names)
+        for name in names:
+            settings = load_preset(name)
             result = process(self.rgb, settings, 42)
             self.assertEqual(result.shape, self.rgb.shape)
             np.testing.assert_array_equal(result, process(self.rgb, settings, 42))
-            if suffix == "-bw":
+            if name == "polaroid-bw":
                 np.testing.assert_array_equal(result[..., 0], result[..., 2])
 
     def test_instant_frame(self):

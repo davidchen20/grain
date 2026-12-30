@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -6,7 +8,7 @@ from unittest.mock import Mock
 import cv2
 import numpy as np
 
-from grain.camera_test import prepare, run_preview
+from grain.camera_test import benchmark, prepare, run_preview
 from grain.core.fsm import Event
 from grain.imaging import LOOKS
 from grain.preset import load_preset
@@ -79,6 +81,22 @@ class SimulatorTests(unittest.TestCase):
             self.assertEqual(image.shape, (240, width, 3))
             app.post(Event.ENCODER_CW)
         self.assertEqual(app.step(0).preset, "modern-digicam")
+
+    def test_benchmark_selected_look_and_warmup(self):
+        camera = SimulatedCamera(self.photo("scene.png", 100))
+        camera.start_preview()
+        presets = {name: load_preset(name) for name in ("raw", "polaroid-expired")}
+        app = CameraApp(presets, camera=camera, webcam=True)
+        self.addCleanup(app.close)
+        panel = Mock()
+        output = StringIO()
+        with redirect_stdout(output):
+            benchmark(app, 2, panel, "polaroid-expired")
+        self.assertEqual(panel.transfer.call_count, 3)
+        self.assertEqual(app.snapshot().preset, "polaroid-expired")
+        for text in ("JPEG (552, 636)", "Still processing", "Simulated LCD",
+                     "Preview ceiling", "Peak RSS"):
+            self.assertIn(text, output.getvalue())
 
     def test_invalid_inputs(self):
         with self.assertRaisesRegex(ValueError, "not found"):
