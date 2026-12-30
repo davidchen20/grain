@@ -12,7 +12,7 @@ class StateMachineTests(unittest.TestCase):
                 Event.ENCODER_HOLD: State.MENU,
             },
             State.CAPTURING: {
-                Event.CAPTURE_SUCCESS: State.REVIEW,
+                Event.FRAME_READY: State.VIEWFINDER,
                 Event.CAPTURE_FAILED: State.ERROR,
             },
             State.REVIEW: {
@@ -37,6 +37,9 @@ class StateMachineTests(unittest.TestCase):
             },
             State.SHUTDOWN: {},
         }
+        transitions[State.VIEWFINDER][Event.CAPTURE_SUCCESS] = State.REVIEW
+        for state in (State.VIEWFINDER, State.GALLERY, State.MENU):
+            transitions[state][Event.CAPTURE_FAILED] = State.ERROR
         for state in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW, State.ERROR):
             transitions[state][Event.IDLE_TIMEOUT] = State.SHUTDOWN
         for state in State:

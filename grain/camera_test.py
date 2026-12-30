@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 
 import cv2
 import numpy as np
@@ -126,6 +126,49 @@ def benchmark(app, samples, panel=None, look=LOOKS[0], *, fast=False, preview_on
     print(f"Preview ceiling {fps:.1f} fps   Peak RSS {peak}\n")
 
 
+def benchmark_background(app, samples, panel, look, fast):
+    """Exercise the actual shutter path and count previews completed before save."""
+    app.machine.settings[Option.REVIEW] = 0
+    app.post(Event.SELECT_PRESET, look)
+    app.post(Event.ENCODER_PRESS)
+    snap = app.step(monotonic())
+    preview(app, snap, fast)  # Build preview tables before timing the shutter.
+    for i in range(samples):
+        with benchmark_stage(look, f"background {i+1}/{samples}"):
+            start = monotonic()
+            app.post(Event.SHUTTER)
+            snap = app.step(start)
+            finished = []
+            app.worker.add_done_callback(lambda _: finished.append(monotonic()))
+            while snap.state == State.CAPTURING:
+                sleep(.005)
+                snap = app.step(monotonic())
+            resumed = monotonic()
+            first = None
+            frames = 0
+            while first is None or not finished:
+                if snap.state != State.VIEWFINDER:
+                    raise RuntimeError(snap.error or snap.state.name)
+                image = center(viewfinder(preview(app, snap, fast), snap, True), SIZE)
+                if panel:
+                    panel.transfer(image)
+                now = monotonic()
+                if first is None:
+                    first = now
+                if not finished or now <= finished[0]:
+                    frames += 1
+                snap = app.step(now)
+            path = app.worker.result()
+            if path is None:
+                raise RuntimeError(app.step(monotonic()).error or "Capture failed")
+            path.unlink()
+            saved = finished[0]
+            fps = frames / (saved - resumed) if frames else 0
+            print(f"{look}  first preview {(first-start)*1000:.0f} ms  "
+                  f"JPEG {(saved-start)*1000:.0f} ms  {frames} frames during save "
+                  f"({fps:.1f} fps)  peak RSS {peak_memory()}", flush=True)
+
+
 def run_preview(app, display: Display, *, fast=False):
     worker = ThreadPoolExecutor(max_workers=1)
     pending = None
@@ -159,7 +202,7 @@ def run_preview(app, display: Display, *, fast=False):
             elif state == State.MENU and changed:
                 image = draw_menu(snap.menu_index, settings, storage_info())
             elif state == State.CAPTURING and changed:
-                image = message(size, f"Timer {snap.countdown}" if snap.countdown else "Saving...")
+                image = message(size, f"Timer {snap.countdown}" if snap.countdown else "Capturing...")
             elif state in (State.REVIEW, State.GALLERY):
                 if changed:
                     photo = load_photo(snap.photo, size)
@@ -214,7 +257,9 @@ def main():
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
     parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
     parser.add_argument("--fast-preview", action="store_true", help="Use lightweight live effects")
-    parser.add_argument("--preview-only", action="store_true", help="Skip stills during benchmarking")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--background", action="store_true", help="Measure preview during JPEG saves")
+    mode.add_argument("--preview-only", action="store_true", help="Skip stills during benchmarking")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--all-presets", action="store_true",
                            help="Run --benchmark in a fresh process for each camera preset")
@@ -222,6 +267,8 @@ def main():
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
+    if args.background and not args.benchmark:
+        parser.error("--background requires --benchmark SAMPLES")
     if args.preview_only and not args.benchmark:
         parser.error("--preview-only requires --benchmark SAMPLES")
     if args.benchmark_preset and not args.benchmark:
@@ -267,6 +314,13 @@ def run(args, look):
             panel = SimulatedPanel(args.spi_hz)
             print(f"RGB565 at {args.spi_hz} Hz: {panel.seconds * 1000:.2f} ms/frame, "
                   f"{1 / panel.seconds:.2f} fps wire limit")
+        if args.background:
+            with TemporaryDirectory() as folder:
+                app.capture_directory = Path(folder)
+                try:
+                    return benchmark_background(app, args.benchmark, panel, look, args.fast_preview)
+                finally:
+                    app.close()  # Drain writes before deleting the temporary directory.
         if args.benchmark:
             return benchmark(app, args.benchmark, panel, look, fast=args.fast_preview,
                              preview_only=args.preview_only)

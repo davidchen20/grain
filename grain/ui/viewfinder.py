@@ -33,9 +33,13 @@ def viewfinder(image, snap, visible):
         mode = "FX" if s[Option.EFFECTS] else "LIVE"
         if s[Option.TIMER]:
             mode += f"   {s[Option.TIMER]}s"
-        bar(image, snap.preset.upper().replace("-", " "), mode)
+        if not snap.saving:
+            bar(image, snap.preset.upper().replace("-", " "), mode)
         bar(image, f"ISO {s[Option.ISO]}   {s[Option.EXPOSURE]:+.1f} EV",
             f"WB {s[Option.WHITE_BALANCE]}", True)
+    if snap.saving:
+        status = f"SAVING {snap.saving}" if snap.can_shoot else "BUFFER FULL"
+        bar(image, snap.preset.upper().replace("-", " ") if visible else "", status)
     return image
 
 

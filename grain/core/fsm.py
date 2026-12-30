@@ -20,6 +20,8 @@ class Event(Enum):
     SHUTTER = auto()
     GALLERY = auto()
     BACK = auto()
+    FRAME_READY = auto()
+    SAVE_FAILED = auto()
     CAPTURE_SUCCESS = auto()
     CAPTURE_FAILED = auto()
     REVIEW_TIMEOUT = auto()
@@ -94,10 +96,13 @@ class StateMachine:
                 else:
                     self.cycle_setting(item)
 
-            case State.CAPTURING, Event.CAPTURE_SUCCESS:
+            case State.CAPTURING, Event.FRAME_READY:
+                self.current_state = State.VIEWFINDER
+
+            case State.VIEWFINDER, Event.CAPTURE_SUCCESS:
                 self.current_state = State.REVIEW
 
-            case State.CAPTURING, Event.CAPTURE_FAILED:
+            case (State.CAPTURING | State.VIEWFINDER | State.GALLERY | State.MENU), Event.CAPTURE_FAILED:
                 self.current_state = State.ERROR
 
             case State.REVIEW, Event.REVIEW_TIMEOUT:

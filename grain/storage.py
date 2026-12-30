@@ -1,7 +1,12 @@
 from pathlib import Path
+from threading import Lock
 
 import cv2
 import numpy as np
+
+# Gallery readers can run concurrently with the JPEG writer.
+_writing = set()
+_write_lock = Lock()
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff",
                ".heic", ".heif", ".avif", ".dng"}
@@ -18,7 +23,9 @@ def save_jpeg(path: Path, rgb: np.ndarray, quality: int) -> None:
         raise ValueError("JPEG encoding failed")
     path.parent.mkdir(parents=True, exist_ok=True)
     # Only clean up a file we created, including failures on buffered close.
-    stream = path.open("xb")
+    with _write_lock:
+        stream = path.open("xb")
+        _writing.add(path.absolute())
     try:
         with stream:
             if stream.write(data) != data.nbytes:
@@ -26,8 +33,13 @@ def save_jpeg(path: Path, rgb: np.ndarray, quality: int) -> None:
     except OSError:
         path.unlink(missing_ok=True)
         raise
+    finally:
+        with _write_lock:
+            _writing.discard(path.absolute())
 
 
 def photos():
-    return {path.name: path for path in Path("prints").glob("grain-*.jpg")
-            if not path.is_symlink() and path.is_file()}
+    entries = {path.name: path for path in Path("prints").glob("grain-*.jpg")
+               if not path.is_symlink() and path.is_file()}
+    with _write_lock:
+        return {name: path for name, path in entries.items() if path.absolute() not in _writing}

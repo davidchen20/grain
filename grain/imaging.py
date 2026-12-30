@@ -48,8 +48,8 @@ def develop_still(photo, settings):
 
 
 def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None,
-                 directory=Path("prints"), metrics=None):
-    now = datetime.now()
+                 directory=Path("prints"), metrics=None, captured_at=None):
+    now = captured_at or datetime.now()
     if metrics is not None:
         started = monotonic()
     # Match the viewfinder aspect ratio without resizing the still.

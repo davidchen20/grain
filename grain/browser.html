@@ -81,8 +81,8 @@ function show(data) {
   if (mode !== 'VIEWFINDER' && document.activeElement === look) look.blur()
   if (JSON.stringify(current) === JSON.stringify(data) && (!source || view.hasAttribute('src'))) return
   current = data
-  state.textContent = mode
-  shutter.disabled = !['VIEWFINDER','MENU','GALLERY','REVIEW'].includes(mode)
+  state.textContent = data.saving ? mode + " · Saving " + data.saving : mode
+  shutter.disabled = !data.can_shoot
   effects.disabled = look.disabled = !live
   look.value = data.look
   effects.checked = data.effects
@@ -106,7 +106,7 @@ function show(data) {
     if (!photo) panel.textContent = 'No photos yet'
     message.textContent = photo ? (data.index+1) + ' / ' + data.count + (data.details ? ' · ' + photo : '') : ''
   } else if (mode === 'CAPTURING') {
-    panel.textContent = data.seconds ? 'Timer · ' + data.seconds : 'Saving…'
+    panel.textContent = data.seconds ? 'Timer · ' + data.seconds : 'Capturing…'
   } else if (mode === 'ERROR') panel.textContent = 'Capture failed · Press Back'
   else if (mode === 'SHUTDOWN') panel.textContent = 'Camera off'
 }
@@ -126,7 +126,7 @@ function send(action) {
     }
     clearTimeout(retry)
     if (current?.state !== 'SHUTDOWN')
-      retry = setTimeout(() => send(), current?.gpio ? 150 : ['CAPTURING','REVIEW'].includes(current?.state) ? 250 : 2000)
+      retry = setTimeout(() => send(), current?.gpio ? 150 : (current?.saving || ['CAPTURING','REVIEW'].includes(current?.state)) ? 150 : 2000)
   })
 }
 view.onerror = () => {

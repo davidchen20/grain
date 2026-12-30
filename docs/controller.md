@@ -21,9 +21,18 @@ the same camera session.
 ## Capture and shutdown
 
 The shutter freezes the selected look and settings. At the timer deadline,
-one worker captures, processes and saves the image. It posts the saved path
-or error back to the queue. The next step starts review or shows an error.
-Leaving review clears its deadline. Both HTTP capture routes use this worker.
+the sensor thread reads a still under the camera lock. It posts FRAME_READY
+to resume the viewfinder, then hands the frame and timestamp to a single
+JPEG writer via a Future. The writer processes photos in order outside
+the camera lock and posts completion or failure to the controller.
+Neither worker mutates the FSM.
+
+One active exposure and one earlier save, or two pending saves, use all
+available slots. Each 4608×2592 RGB frame alone occupies about 34 MiB.
+Only one photo is developed at a time. The final save triggers review
+if the user is still waiting in the viewfinder. Navigation cancels delayed
+review. The legacy HTTP capture endpoint waits for the requested JPEG,
+while live clients can continue to request frames.
 
 `close()` stops accepting inputs, cancels an unstarted countdown, waits for
 active writes, retries settings persistence, then closes the camera and any

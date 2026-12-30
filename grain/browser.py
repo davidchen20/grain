@@ -44,6 +44,7 @@ class BrowserCamera(CameraApp):
                     self.post(INPUTS[action])
             snap = self.step(monotonic())
         data = dict(state=snap.state.name, revision=snap.revision, look=snap.preset,
+                    saving=snap.saving, can_shoot=snap.can_shoot,
                     effects=snap.settings[Option.EFFECTS], brightness=snap.settings[Option.BRIGHTNESS],
                     gpio=self.gpio is not None, latest=snap.latest.name if snap.latest else None, notice=snap.error or self.notice)
         if snap.state == State.MENU:
@@ -61,7 +62,7 @@ class BrowserCamera(CameraApp):
 
     def legacy_capture(self, look):
         with self.lock:
-            if self.snapshot().state not in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW):
+            if not self.snapshot().can_shoot:
                 return None
             self.post(Event.SHUTTER, look)
             self.step(monotonic())

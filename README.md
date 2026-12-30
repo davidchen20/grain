@@ -325,6 +325,21 @@ by time spent directly in each function (`tottime`). Use `cumtime` to include
 calls to other functions. The optional file contains the full profile.
 Camera setup, UI and saving JPEGs are outside the profiled loop.
 
+### Measure preview responsiveness during capture
+
+```bash
+/usr/bin/python3 -m grain.camera_test --arducam --fast-preview --background --benchmark 3 --benchmark-preset tungsten-800
+```
+
+Stop the browser server before testing. For a desktop test, substitute
+`--simulate` for `--arducam`. This headless benchmark times the actual shutter
+and writer threads with review disabled and one photo in flight. Each line
+reports shutter to first rendered preview, shutter to completed JPEG, frames
+rendered during saving, and peak process memory. FPS counts complete frames
+between returning to viewfinder and JPEG completion. It excludes browser
+network and desktop window overhead. Add `--display simulated-st7789` to
+include modeled panel transfers. All benchmark JPEGs are temporary.
+
 ### Benchmark
 
 To isolate one filter on the Pi, run a warmup and one measured capture.
@@ -387,8 +402,16 @@ camera session. The Pi restores saved preferences on the next launch.
 | G | Open gallery, newest first |
 | B or Escape | Back to viewfinder or acknowledge a capture error |
 
-The timer counts down before exposure. During processing, additional shutter
-presses are ignored. Review ends automatically after the selected duration.
+The timer counts down before exposure. Preview resumes after the sensor read,
+while a background thread processes and writes the JPEG. You can take a second
+photo while the first saves. During exposure or with two outstanding photos
+the shutter is disabled. Extra presses are ignored. Each photo keeps the look
+and settings from its own shutter press. The gallery shows completed files.
+
+Review shows the last saved photo once the queue drains. Using the controls
+to change looks, open the menu or browse the gallery while saving cancels
+that automatic review. Set Image review to Off for uninterrupted composition.
+Wait for saving to finish before disconnecting power.
 Power off and the idle timer (five minutes by default) stop the browser server
 and release the camera. The Pi stays on for SSH. Restart the command to reconnect.
 
@@ -401,7 +424,7 @@ changes on a copy up to 960 pixels wide and applies them to the original.
 Grain texture, sharpening and other effects can differ from desktop processing.
 Choose Raw in the look menu for an unfiltered JPEG.
 
-On a Zero 2 W, keep **Preview film effects** off for smoother motion.
+On a Zero 2 W, use `--fast-preview` for smoother live effects.
 Press **F** to toggle the preview without changing the saved look.
 The MJPEG stream is capped at 24 FPS. The selected look still applies to saved
 photos. Expand **Photos on Pi** to open or download Grain JPEGs. Anyone with

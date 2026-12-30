@@ -35,14 +35,14 @@ class ReliabilityTests(unittest.TestCase):
         for _ in range(500):
             app.post(Event.ENCODER_CCW)
             app.post(Event.SHUTTER)
-        with patch.object(app, "shoot", return_value=self.root / "photo.jpg") as shoot:
+        with patch.object(app, "_develop", return_value=self.root / "photo.jpg") as shoot:
             self.assertEqual(app.step(1).state, State.CAPTURING)
             app.worker.result(timeout=3)
             for _ in range(500):
                 app.post(Event.SHUTTER)
             self.assertEqual(app.step(2).state, State.REVIEW)
             shoot.assert_called_once()
-            self.assertEqual(shoot.call_args.args[0], LOOKS[1003 % len(LOOKS)])
+            self.assertEqual(shoot.call_args.args[1], LOOKS[1003 % len(LOOKS)])
 
     def test_disk_full_removes_partial_and_retry_succeeds(self):
         app = self.app
