@@ -86,7 +86,8 @@ def main():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4 and sys.argv[1] in CASES:
-        trial(sys.argv[1], Path(sys.argv[2]))
-    else:
+    if len(sys.argv) == 1:
         sys.exit(main())
+    if len(sys.argv) != 3 or sys.argv[1] not in CASES:
+        sys.exit("Usage: python3 camera_probe.py")
+    trial(sys.argv[1], Path(sys.argv[2]))
