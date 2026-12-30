@@ -18,7 +18,7 @@ from .core.menu import MenuOption as Option
 from .preset import load_preset
 from .core.settings import SettingsStore
 from .ui.viewfinder import draw_menu, gallery, viewfinder
-from .ui.display import SIZE, DesktopDisplay, Display, ST7789Display
+from .ui.display import SIZE, DesktopDisplay, Display, SimulatedPanel, ST7789Display
 
 
 KEYS = {ord("m"): Event.ENCODER_HOLD, ord("b"): Event.BACK,
@@ -56,7 +56,8 @@ def preview(app, snap):
         return prepare(frame, snap, app.presets)
 
 
-def benchmark(app, samples):
+def benchmark(app, samples, panel=None):
+    transfers = []
     app.post(Event.ENCODER_PRESS)  # benchmark with effects enabled
     snap = app.step(monotonic())
     results = []
@@ -67,18 +68,27 @@ def benchmark(app, samples):
             acquired = monotonic()
             image = prepare(frame, snap, app.presets)
             processed = monotonic()
-            center(viewfinder(image, snap, True), SIZE)
+            image = center(viewfinder(image, snap, True), SIZE)
             rendered = monotonic()
+            if panel:
+                panel.transfer(image)
+            displayed = monotonic() if panel else rendered
             path = app.shoot(snap.preset, snap.settings, directory=Path(folder))
             saved = monotonic()
             if i:
-                results.append(np.diff([start, acquired, processed, rendered, saved]))
+                results.append([acquired - start, processed - acquired, rendered - processed,
+                                saved - displayed])
+                if panel:
+                    transfers.append(displayed - rendered)
             if i < samples:
                 path.unlink()
         still = cv2.imread(str(path))
     print(snap.preset, "preview", frame.shape[1::-1], "JPEG", still.shape[1::-1])
-    for name, times in zip(("Acquisition", "Processing", "UI", "Capture to JPEG"),
-                           np.array(results).T * 1000):
+    stages = dict(zip(("Acquisition", "Processing", "UI", "Capture to JPEG"), np.array(results).T))
+    if panel:
+        stages["Simulated LCD"] = np.array(transfers)
+    for name, seconds in stages.items():
+        times = seconds * 1000
         print(f"{name:16} median {np.median(times):7.2f} ms   p95 {np.percentile(times, 95):7.2f} ms")
 
 
@@ -166,7 +176,7 @@ def main():
     source.add_argument("--simulate", action="store_true", help="Use a color chart or --input photos")
     parser.add_argument("--input", type=Path, metavar="PATH", help="Simulate a photo or folder")
     source.add_argument("--arducam", action="store_true", help="Use a Raspberry Pi CSI camera via Picamera2")
-    parser.add_argument("--display", choices=("desktop", "st7789"), default="desktop")
+    parser.add_argument("--display", choices=("desktop", "simulated-st7789", "st7789"), default="desktop")
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
     parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
     parser.add_argument("--scale", type=int, default=2)
@@ -176,7 +186,7 @@ def main():
         parser.error("--input requires --simulate")
     if min(args.scale, args.spi_hz) < 1 or (args.benchmark is not None and args.benchmark < 1):
         parser.error("Scale, SPI speed and sample count must be positive")
-    if (not args.benchmark and args.display == "desktop" and
+    if (not args.benchmark and args.display != "st7789" and
             hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework()):
         parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
     presets = {name: load_preset(name) for name in LOOKS}
@@ -189,16 +199,21 @@ def main():
             camera.start_preview()
         except (ValueError, OSError) as error:
             parser.error(str(error))
+        panel = None
+        if args.display == "simulated-st7789":
+            panel = SimulatedPanel(args.spi_hz)
+            print(f"RGB565 at {args.spi_hz} Hz: {panel.seconds * 1000:.2f} ms/frame, "
+                  f"{1 / panel.seconds:.2f} fps wire limit")
         if args.benchmark:
-            return benchmark(app, args.benchmark)
+            return benchmark(app, args.benchmark, panel)
         if args.gpio:
             app.gpio = GPIOControls(app.post)
-        if args.display == "desktop":
+        if args.display != "st7789":
             print("A: gallery | M: menu | W/S: rotate | Enter: select | B: back | C: capture | "
                   "Space: next look | R: live effects | G: grid | H: info | Q: quit")
             if args.input:
                 print("[ / ]: previous / next scene")
-            app.display = DesktopDisplay(args.scale)
+            app.display = DesktopDisplay(args.scale, panel)
         else:
             app.display = ST7789Display(args.spi_hz)
         run_preview(app, app.display)

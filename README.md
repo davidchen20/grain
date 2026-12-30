@@ -198,6 +198,24 @@ the displayed image. Instant presets keep their square composition. Webcams
 simulate exposure, ISO and white balance in software. The Pi uses available
 camera controls with ISO 100 approximated as 1x analogue gain.
 
+### Simulate the ST7789 on desktop
+
+```bash
+python -m grain.camera_test --simulate --input input/ --display simulated-st7789
+python -m grain.camera_test --simulate --display simulated-st7789 --spi-hz 16000000 --benchmark 5
+```
+
+The display option works independently of the camera source. Omit
+`--simulate --input input/` to use a webcam. The entire screen passes through
+the hardware RGB565 encoder before desktop scaling. Only the displayed
+image changes. Saved photos keep their normal color depth.
+
+Each screen update waits for the 153,600-byte pixel payload. At the default
+8 MHz this takes 153.6 ms (6.51 fps maximum). At 16 MHz it takes 76.8 ms.
+The terminal reports the theoretical limit. The headless benchmark also
+measures the simulated LCD stage separately, including conversion overhead.
+Actual SPI driver overhead, panel calibration and scanout require hardware.
+
 ### ST7789 on Raspberry Pi
 
 Enable SPI0 and install `python3-spidev` and `python3-gpiozero` alongside
@@ -224,7 +242,7 @@ Omit `--simulate` for webcam timings or replace it with `--arducam` for CSI.
 After one warmup, the headless benchmark reports median and p95 times for
 preview acquisition, filtered processing, UI drawing and still acquisition
 through JPEG write. It uses Modern Digicam with default settings and temporary
-storage. Display transfers, input polling and the self timer are excluded.
+storage. Input polling and the self timer are excluded. Only the simulated ST7789 mode includes a display measurement.
 Simulated acquisition reads a cached frame. Webcam preview is downsampled
 after reading, while stills retain the stream's negotiated resolution.
 

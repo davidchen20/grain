@@ -15,12 +15,54 @@ class Display(Protocol):
     def close(self) -> None: ...
 
 
+class RGB565:
+    def __init__(self):
+        self.pixels = np.empty(SIZE[::-1], dtype=">u2")
+        self.channel = np.empty(SIZE[::-1], dtype=np.uint16)
+
+    def pack(self, frame):
+        # Pack directly from BGR into a reusable big-endian wire buffer.
+        p, c = self.pixels, self.channel
+        np.bitwise_and(frame[..., 2], 248, out=c)
+        np.left_shift(c, 8, out=p)
+        np.bitwise_and(frame[..., 1], 252, out=c)
+        c <<= 3
+        p |= c
+        np.right_shift(frame[..., 0], 3, out=c)
+        p |= c
+        return p
+
+
+class SimulatedPanel:
+    """Model a synchronous full-frame transfer, independent of desktop scaling."""
+
+    def __init__(self, speed):
+        self.encoder = RGB565()
+        self.seconds = self.encoder.pixels.nbytes * 8 / speed
+        self.image = np.empty((*SIZE[::-1], 3), dtype=np.uint8)
+        # Expand each possible RGB565 word to BGR, preserving black and white.
+        words = np.arange(65536, dtype=np.uint16)
+        self.palette = np.empty((65536, 3), dtype=np.uint8)
+        for channel, shift, bits in ((0, 0, 5), (1, 5, 6), (2, 11, 5)):
+            value = (words >> shift) & ((1 << bits) - 1)
+            self.palette[:, channel] = (value << (8 - bits)) | (value >> (2 * bits - 8))
+
+    def transfer(self, frame):
+        pixels = self.encoder.pack(frame)
+        sleep(self.seconds)
+        np.take(self.palette, pixels, axis=0, out=self.image, mode="clip")
+        return self.image
+
+
 class DesktopDisplay:
-    def __init__(self, scale=1):
+    def __init__(self, scale=1, panel=None):
+        self.panel = panel
         self.scale = scale
         cv2.namedWindow("Grain")
 
     def show(self, frame):
+        if self.panel is not None:
+            frame = self.panel.transfer(frame)
         if self.scale != 1:
             frame = cv2.resize(frame, None, fx=self.scale, fy=self.scale,
                                interpolation=cv2.INTER_NEAREST)
@@ -41,8 +83,7 @@ class ST7789Display:
         import spidev
         from gpiozero import DigitalOutputDevice
 
-        self.pixels = np.empty(SIZE[::-1], dtype=">u2")
-        self.channel = np.empty(SIZE[::-1], dtype=np.uint16)
+        self.encoder = RGB565()
         with ExitStack() as stack:
             self.cs, self.dc, reset = [
                 stack.enter_context(DigitalOutputDevice(pin, initial_value=True))
@@ -80,15 +121,7 @@ class ST7789Display:
             self.cs.on()
 
     def show(self, frame):
-        # Pack directly from BGR into a reusable big-endian wire buffer.
-        p, c = self.pixels, self.channel
-        np.bitwise_and(frame[..., 2], 248, out=c)
-        np.left_shift(c, 8, out=p)
-        np.bitwise_and(frame[..., 1], 252, out=c)
-        c <<= 3
-        p |= c
-        np.right_shift(frame[..., 0], 3, out=c)
-        p |= c
+        p = self.encoder.pack(frame)
         self._command(0x2C, memoryview(p).cast("B"))
 
     def poll(self, delay_ms):

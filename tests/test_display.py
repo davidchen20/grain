@@ -7,7 +7,7 @@ import numpy as np
 from grain.core.app import CameraApp
 from grain.devices.camera import SimulatedCamera
 from grain.camera_test import run_preview
-from grain.ui.display import DesktopDisplay, ST7789Display
+from grain.ui.display import DesktopDisplay, SimulatedPanel, ST7789Display
 from grain.core.fsm import State
 
 
@@ -20,6 +20,27 @@ class DisplayTests(unittest.TestCase):
         self.assertIs(show.call_args.args[1], frame)
         DesktopDisplay(3).show(frame)
         self.assertEqual(show.call_args.args[1].shape, (720, 960, 3))
+
+    @patch("grain.ui.display.cv2.namedWindow")
+    @patch("grain.ui.display.cv2.imshow")
+    @patch("grain.ui.display.sleep")
+    def test_simulated_panel(self, sleep, show, window):
+        frame = np.zeros((240, 320, 3), np.uint8)
+        frame[0, :4] = [[255, 255, 255], [7, 3, 7], [129, 97, 32], [0, 0, 255]]
+        original = frame.copy()
+        for speed, scale in ((8_000_000, 1), (16_000_000, 3)):
+            display = DesktopDisplay(scale, SimulatedPanel(speed))
+            display.show(frame)
+            sleep.assert_called_once_with(153600 * 8 / speed)
+            sleep.reset_mock()
+            image = show.call_args.args[1]
+            self.assertEqual(image.shape, (240 * scale, 320 * scale, 3))
+            np.testing.assert_array_equal(image[0, :4 * scale:scale],
+                                          [[255, 255, 255], [0, 0, 0],
+                                           [132, 97, 33], [0, 0, 255]])
+            np.testing.assert_array_equal(frame, original)
+        DesktopDisplay().show(frame)
+        sleep.assert_not_called()
 
     @patch("grain.ui.display.sleep")
     def test_landscape_spi(self, sleep):
