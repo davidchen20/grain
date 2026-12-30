@@ -102,7 +102,7 @@ class StateMachine:
             case State.VIEWFINDER, Event.CAPTURE_SUCCESS:
                 self.current_state = State.REVIEW
 
-            case (State.CAPTURING | State.VIEWFINDER | State.GALLERY | State.MENU), Event.CAPTURE_FAILED:
+            case (State.CAPTURING | State.VIEWFINDER | State.GALLERY | State.MENU | State.REVIEW), Event.CAPTURE_FAILED:
                 self.current_state = State.ERROR
 
             case State.REVIEW, Event.REVIEW_TIMEOUT:

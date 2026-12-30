@@ -1,5 +1,6 @@
 """Camera lifecycle shared by the desktop and HTTP adapters."""
 
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -36,6 +37,7 @@ class CameraSnapshot:
     countdown: int
     error: str | None
     saving: int
+    review_look: str | None
 
     @property
     def can_shoot(self):
@@ -65,6 +67,7 @@ class CameraApp:
         self.worker = None
         self.capture_directory = Path("prints")
         self.saving = 0
+        self.reviews = deque()
         self.review_pending = False
         self.reader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sensor")
         self.writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jpeg")
@@ -88,17 +91,17 @@ class CameraApp:
 
     def _build_snapshot(self, now, revision):
         m = self.machine
-        photo = None
+        photo = review_look = None
         if m.current_state == State.GALLERY and self.album:
             photo = self.album[m.selected_photo_index]
         elif m.current_state == State.REVIEW:
-            photo = self.latest
+            photo, review_look = self.reviews[0]
         return CameraSnapshot(
             m.current_state, self.names[m.selected_preset_index],
             MappingProxyType(m.settings.copy()), m.selected_menu_index, revision,
             m.selected_photo_index, m.show_photo_details, m.photo_count, photo,
             self.latest, max(0, ceil(self.shutter_at - now)) if self.pending else 0,
-            self.error, self.saving)
+            self.error, self.saving, review_look)
 
     def _handle(self, event, value, now):
         m = self.machine
@@ -114,11 +117,13 @@ class CameraApp:
             return
         if event == Event.CAPTURE_SUCCESS:
             self.saving -= 1
-            self.latest = Path(value)
+            path, look = value
+            self.latest = Path(path)
             if before == State.GALLERY:
                 self._refresh_gallery()
-            if self.saving or before != State.VIEWFINDER or not self.review_pending:
-                return
+            if self.review_pending and m.settings[Option.REVIEW]:
+                self.reviews.append((self.latest, look))
+            return
         elif event == Event.SAVE_FAILED:
             self.saving -= 1
             if before == State.CAPTURING:
@@ -127,8 +132,9 @@ class CameraApp:
             event = Event.CAPTURE_FAILED
         elif event != Event.CAPTURE_FAILED:
             self.last_input = now
-            if before == State.VIEWFINDER and self.saving:
+            if event != Event.SHUTTER and before == State.VIEWFINDER:
                 self.review_pending = False
+                self.reviews.clear()
         if event == Event.SELECT_PRESET and before == State.VIEWFINDER and value in self.names:
             m.selected_preset_index = self.names.index(value)
         if event == Event.BACK and before == State.ERROR:
@@ -136,6 +142,11 @@ class CameraApp:
         m.handle_event(event)
         if before == m.current_state:
             return
+        if before == State.REVIEW:
+            self.reviews.popleft()
+        if m.current_state in (State.GALLERY, State.ERROR):
+            self.reviews.clear()
+            self.review_pending = False
         self.review_until = None
         self.error = None
         if m.current_state == State.CAPTURING:
@@ -146,9 +157,6 @@ class CameraApp:
         elif m.current_state == State.GALLERY:
             self.album = []
             self._refresh_gallery()
-        elif m.current_state == State.REVIEW:
-            self.review_until = now + m.settings[Option.REVIEW]
-            self.last_input = now
         elif m.current_state == State.ERROR:
             self.error = str(value)
             self.last_input = now
@@ -174,8 +182,14 @@ class CameraApp:
             self._handle(event, value, now)
             changed = True
         if self.review_until is not None and now >= self.review_until:
-            m.handle_event(Event.REVIEW_TIMEOUT)
-            self.review_until = None
+            self._handle(Event.REVIEW_TIMEOUT, None, now)
+            changed = True
+        # Start the next review only after processing all inputs and completions.
+        # A later JPEG can finish while the current photo is still on screen.
+        if m.current_state == State.VIEWFINDER and self.reviews:
+            m.handle_event(Event.CAPTURE_SUCCESS)
+            self.review_until = now + m.settings[Option.REVIEW]
+            self.last_input = now
             changed = True
         idle = m.settings[Option.AUTO_OFF] * 60
         if idle and now - self.last_input >= idle:
@@ -254,7 +268,7 @@ class CameraApp:
         except Exception as error:
             self.post(Event.SAVE_FAILED, str(error))
             return None
-        self.post(Event.CAPTURE_SUCCESS, path)
+        self.post(Event.CAPTURE_SUCCESS, (path, look))
         return path
 
     def close(self):

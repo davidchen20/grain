@@ -188,7 +188,7 @@ def run_preview(app, display: Display, *, fast=False):
             if changed and snap.latest and (not previous or previous.latest != snap.latest):
                 print(f"Saved {snap.latest}")
             settings = snap.settings
-            instant = snap.preset.startswith("polaroid")
+            instant = (snap.review_look or snap.preset).startswith("polaroid")
             image = None
             if state == State.VIEWFINDER:
                 if pending is not None and pending.done():
@@ -204,7 +204,7 @@ def run_preview(app, display: Display, *, fast=False):
             elif state == State.CAPTURING and changed:
                 image = message(size, f"Timer {snap.countdown}" if snap.countdown else "Capturing...")
             elif state in (State.REVIEW, State.GALLERY):
-                if changed:
+                if previous is None or previous.state != state or previous.photo != snap.photo:
                     photo = load_photo(snap.photo, size)
                     started = now
                 if photo is None:

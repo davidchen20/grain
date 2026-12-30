@@ -53,6 +53,8 @@ class BrowserCamera(CameraApp):
                 [i.label, i.format_value(snap.settings[i]) if i.choices else
                  storage_info() if i == Option.STORAGE else ""]
                 for i in MENU if i.section == item.section])
+        elif snap.state == State.REVIEW:
+            data["photo"] = snap.photo.name
         elif snap.state == State.GALLERY:
             data.update(count=snap.photo_count, index=snap.photo_index,
                         photo=snap.photo.name if snap.photo else None, details=snap.show_details)

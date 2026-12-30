@@ -38,7 +38,7 @@ class StateMachineTests(unittest.TestCase):
             State.SHUTDOWN: {},
         }
         transitions[State.VIEWFINDER][Event.CAPTURE_SUCCESS] = State.REVIEW
-        for state in (State.VIEWFINDER, State.GALLERY, State.MENU):
+        for state in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW):
             transitions[state][Event.CAPTURE_FAILED] = State.ERROR
         for state in (State.VIEWFINDER, State.GALLERY, State.MENU, State.REVIEW, State.ERROR):
             transitions[state][Event.IDLE_TIMEOUT] = State.SHUTDOWN

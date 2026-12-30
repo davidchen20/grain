@@ -75,7 +75,7 @@ let current, retry, queue = Promise.resolve()
 function show(data) {
   const mode = data.state
   const live = mode === 'VIEWFINDER'
-  const photo = mode === 'REVIEW' ? data.latest : data.photo
+  const photo = data.photo
   const source = live ? 'live?v=' + data.revision : photo ? 'photos/' + encodeURIComponent(photo) : ''
   if (current?.latest !== data.latest) photos()
   if (mode !== 'VIEWFINDER' && document.activeElement === look) look.blur()
@@ -102,6 +102,8 @@ function show(data) {
       row.append(label, right)
       panel.append(row)
     }
+  } else if (mode === 'REVIEW') {
+    message.textContent = 'Review · ' + photo
   } else if (mode === 'GALLERY') {
     if (!photo) panel.textContent = 'No photos yet'
     message.textContent = photo ? (data.index+1) + ' / ' + data.count + (data.details ? ' · ' + photo : '') : ''

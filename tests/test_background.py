@@ -68,8 +68,65 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual(self.camera.capture_still.call_count, 2)
         snap = self.step()
         self.assertEqual(snap.saving, 0)
+        self.assertEqual(snap.photo, Path("frame1.jpg"))
+        self.assertEqual(snap.latest, Path("frame2.jpg"))
+        self.assertEqual(snap.review_look, "a")
+        first_deadline = self.app.review_until
+        snap = self.app.step(first_deadline)
         self.assertEqual(snap.photo, Path("frame2.jpg"))
+        self.assertEqual(snap.review_look, "b")
+        self.assertEqual(self.app.review_until, first_deadline + 3)
+        self.assertEqual(self.app.step(first_deadline + 3).state, State.VIEWFINDER)
         self.assertTrue(snap.can_shoot)
+
+    def test_browser_keeps_current_review_when_next_save_finishes(self):
+        session = BrowserCamera(self.camera, self.presets, dict)
+        second_started = Signal()
+        second_release = Signal()
+
+        def save(frame, *args, **kwargs):
+            if frame == "frame1":
+                self.started.set()
+                self.release.wait(3)
+            else:
+                second_started.set()
+                second_release.wait(3)
+            return Path(frame + ".jpg"), None
+
+        try:
+            with patch("grain.core.app.save_capture", side_effect=save):
+                session.status("SHUTTER")
+                self.assertTrue(self.started.wait(2))
+                self.assertEqual(session.status()["saving"], 1)
+                session.status("SHUTTER")
+                self.release.set()
+                self.assertTrue(second_started.wait(2))
+                first = session.status()
+                self.assertEqual(first["photo"], "frame1.jpg")
+                self.assertEqual(first["saving"], 1)
+                deadline = session.review_until
+                second_release.set()
+                session.worker.result(2)
+                data = session.status()
+                self.assertEqual(data["photo"], "frame1.jpg")
+                self.assertEqual(data["latest"], "frame2.jpg")
+                self.assertEqual(session.review_until, deadline)
+                self.assertEqual(session.status("BACK")["photo"], "frame2.jpg")
+                self.assertEqual(session.status("BACK")["state"], "VIEWFINDER")
+        finally:
+            self.release.set()
+            second_release.set()
+            session.close()
+
+    def test_gallery_cancels_queued_reviews(self):
+        self.app.photos = dict
+        self.hold_first()
+        self.step(Event.SHUTTER)
+        self.release.set()
+        self.app.worker.result(2)
+        self.assertEqual(self.step().photo, Path("frame1.jpg"))
+        self.assertEqual(self.step(Event.GALLERY).state, State.GALLERY)
+        self.assertEqual(self.step(Event.BACK).state, State.VIEWFINDER)
 
     def test_review_does_not_interrupt_menu(self):
         self.hold_first()

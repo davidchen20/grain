@@ -408,9 +408,11 @@ photo while the first saves. During exposure or with two outstanding photos
 the shutter is disabled. Extra presses are ignored. Each photo keeps the look
 and settings from its own shutter press. The gallery shows completed files.
 
-Review shows the last saved photo once the queue drains. Using the controls
-to change looks, open the menu or browse the gallery while saving cancels
-that automatic review. Set Image review to Off for uninterrupted composition.
+Review shows completed shots in capture order. Each gets the full Image
+review duration, even if the next JPEG finishes early. Back dismisses the
+current shot and advances to the next ready photo. If the next shot is still
+saving, the viewfinder returns until it finishes. Opening the gallery clears
+the review queue. Set Image review to Off to skip automatic reviews.
 Wait for saving to finish before disconnecting power.
 Power off and the idle timer (five minutes by default) stop the browser server
 and release the camera. The Pi stays on for SSH. Restart the command to reconnect.

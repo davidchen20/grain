@@ -29,9 +29,11 @@ Neither worker mutates the FSM.
 
 One active exposure and one earlier save, or two pending saves, use all
 available slots. Each 4608×2592 RGB frame alone occupies about 34 MiB.
-Only one photo is developed at a time. The final save triggers review
-if the user is still waiting in the viewfinder. Navigation cancels delayed
-review. The legacy HTTP capture endpoint waits for the requested JPEG,
+Only one photo is developed at a time. The controller queues completed
+paths and their looks in capture order. The current review uses the head
+of that queue, independently of the most recent save. Back or timeout
+advances to the next ready photo with a fresh deadline. The gallery
+cancels pending reviews. The legacy HTTP capture endpoint waits for the requested JPEG,
 while live clients can continue to request frames.
 
 `close()` stops accepting inputs, cancels an unstarted countdown, waits for
