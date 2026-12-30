@@ -301,6 +301,16 @@ Camera setup, UI and saving JPEGs are outside the profiled loop.
 
 ### Benchmark
 
+To isolate one filter on the Pi, run a warmup and one measured capture.
+
+```bash
+LIBCAMERA_LOG_LEVELS='*:WARN' /usr/bin/python3 -u -m grain.camera_test --arducam --benchmark 1 --benchmark-preset tungsten-800 2>&1 | tee tungsten.log
+```
+
+Progress for camera startup, warmup, each sample and shutdown goes to stderr.
+If one stage takes 60 seconds, Grain prints Python thread stacks to stderr
+and leaves the stage running. The report on stdout contains completed timings.
+
 ```bash
 python -m grain.camera_test --simulate --benchmark 20
 python -m grain.camera_test --simulate --benchmark 10 --all-presets

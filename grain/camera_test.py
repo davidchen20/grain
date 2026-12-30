@@ -1,8 +1,10 @@
 """Desktop simulator for Grain's live viewfinder."""
 
 import argparse
+import faulthandler
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -69,6 +71,17 @@ def peak_memory():
     return f"{peak / (1024**2 if sys.platform == 'darwin' else 1024):.1f} MiB"
 
 
+@contextmanager
+def benchmark_stage(look, label):
+    print(f"{look}: {label}", file=sys.stderr, flush=True)
+    # Report a slow call without interrupting camera cleanup or a JPEG write.
+    faulthandler.dump_traceback_later(60)
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
+
+
 def benchmark(app, samples, panel=None, look=LOOKS[0]):
     app.post(Event.SELECT_PRESET, look)
     app.post(Event.ENCODER_PRESS)  # default settings start with effects off
@@ -77,18 +90,20 @@ def benchmark(app, samples, panel=None, look=LOOKS[0]):
     metrics = {}
     with TemporaryDirectory() as folder:
         for i in range(samples + 1):
-            start = monotonic()
-            frame = app.preview()
-            acquired = monotonic()
-            image = prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
-            processed = monotonic()
-            image = center(viewfinder(image, snap, True), SIZE)
-            rendered = monotonic()
-            if panel:
-                panel.transfer(image)
-            displayed = monotonic() if panel else rendered
-            path = app.shoot(snap.preset, snap.settings, directory=Path(folder), metrics=metrics)
-            saved = monotonic()
+            label = f"sample {i}/{samples}" if i else "warmup"
+            with benchmark_stage(look, label):
+                start = monotonic()
+                frame = app.preview()
+                acquired = monotonic()
+                image = prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
+                processed = monotonic()
+                image = center(viewfinder(image, snap, True), SIZE)
+                rendered = monotonic()
+                if panel:
+                    panel.transfer(image)
+                displayed = monotonic() if panel else rendered
+                path = app.shoot(snap.preset, snap.settings, directory=Path(folder), metrics=metrics)
+                saved = monotonic()
             path.unlink()
             if i:
                 result = {"Acquisition": acquired - start, "Processing": processed - acquired,
@@ -193,11 +208,15 @@ def main():
     parser.add_argument("--display", choices=("desktop", "simulated-st7789", "st7789"), default="desktop")
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
     parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
-    parser.add_argument("--all-presets", action="store_true",
-                        help="Run --benchmark in a fresh process for each camera preset")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--all-presets", action="store_true",
+                           help="Run --benchmark in a fresh process for each camera preset")
+    selection.add_argument("--benchmark-preset", choices=LOOKS, help="Benchmark a single filter")
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
+    if args.benchmark_preset and not args.benchmark:
+        parser.error("--benchmark-preset requires --benchmark SAMPLES")
     if args.all_presets and not args.benchmark:
         parser.error("--all-presets requires --benchmark SAMPLES")
     if args.input and not args.simulate:
@@ -211,14 +230,15 @@ def main():
         # Each process gets an independent peak RSS and releases its camera before the next.
         from multiprocessing import get_context
         context = get_context("spawn")
-        for look in LOOKS:
+        for index, look in enumerate(LOOKS, 1):
+            print(f"[{index}/{len(LOOKS)}] {look}", file=sys.stderr, flush=True)
             worker = context.Process(target=run, args=(args, look))
             worker.start()
             worker.join()
             if worker.exitcode:
                 raise SystemExit(worker.exitcode)
     else:
-        run(args, LOOKS[0])
+        run(args, args.benchmark_preset or LOOKS[0])
 
 
 def run(args, look):
@@ -229,7 +249,8 @@ def run(args, look):
     app = CameraApp(presets, store, camera=camera, webcam=not args.arducam)
     try:
         try:
-            camera.start_preview()
+            with benchmark_stage(look, "starting camera") if args.benchmark else nullcontext():
+                camera.start_preview()
         except (ValueError, OSError) as error:
             raise SystemExit(str(error)) from error
         panel = None
@@ -251,7 +272,8 @@ def run(args, look):
             app.display = ST7789Display(args.spi_hz)
         run_preview(app, app.display)
     finally:
-        app.close()
+        with benchmark_stage(look, "closing camera") if args.benchmark else nullcontext():
+            app.close()
 
 
 if __name__ == "__main__":

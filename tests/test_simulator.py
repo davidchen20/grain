@@ -1,9 +1,9 @@
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
@@ -90,8 +90,13 @@ class SimulatorTests(unittest.TestCase):
         self.addCleanup(app.close)
         panel = Mock()
         output = StringIO()
-        with redirect_stdout(output):
+        progress = StringIO()
+        with redirect_stdout(output), redirect_stderr(progress), patch("grain.camera_test.faulthandler") as timer:
             benchmark(app, 2, panel, "polaroid-expired")
+        self.assertEqual(timer.dump_traceback_later.call_count, 3)
+        self.assertEqual(timer.cancel_dump_traceback_later.call_count, 3)
+        self.assertIn("polaroid-expired: warmup", progress.getvalue())
+        self.assertIn("polaroid-expired: sample 2/2", progress.getvalue())
         self.assertEqual(panel.transfer.call_count, 3)
         self.assertEqual(app.snapshot().preset, "polaroid-expired")
         for text in ("JPEG (552, 636)", "Still processing", "Simulated LCD",
