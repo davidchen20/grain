@@ -132,6 +132,25 @@ python -m grain clear input --yes
 Cleanup only scans the selected project folder's top level. It skips subfolders and symbolic links. Matching uses the filename extension alone, ignoring case (JPG, JPEG, PNG, WebP, BMP, TIF, TIFF, HEIC, HEIF, AVIF, DNG).
 ## Live camera
 
+### Desktop with no camera or display hardware
+
+Use a desktop environment with GUI-enabled OpenCV. For a separate development
+environment on Linux or macOS, run
+
+```bash
+python3 -m venv .venv-desktop
+.venv-desktop/bin/python -m pip install "numpy>=1.26" "opencv-python>=4.8"
+.venv-desktop/bin/python -m grain.camera_test --simulate --scale 2
+```
+
+The simulator shows a color chart at 320×240 and captures 1280×960 images
+before aspect cropping. It uses the normal settings and gallery, including
+saving JPEGs under `prints/`. Press **F** in the simulated viewfinder for
+a failed capture and **B** to recover. Use `--scale 1` to inspect actual
+pixels. Scaling affects only the desktop window and defaults to 2×.
+
+### Cameras and controls
+
 For the Arducam IMX708 ribbon module, check that `rpicam-hello --list-cameras`
 lists imx708. Grain enables continuous autofocus when available. Run
 `python -m grain.camera_test --arducam` in a desktop session with Picamera2
@@ -149,7 +168,7 @@ Missing or invalid values fall back to defaults.
 
 Press A to open the desktop gallery. W/S browses photos and Enter toggles details.
 In the viewfinder, Space or S advances the preset and W goes back. R toggles
-live effects, G toggles the grid and H toggles the label. C captures with the
+live effects, G toggles the grid and H toggles camera info. C captures with the
 selected preset even when live effects are off. Choose the raw preset for an
 unfiltered JPEG. B or Space dismisses review. Q or Escape exits.
 
@@ -159,6 +178,36 @@ The desktop simulator leaves the computer running. Brightness adjusts only
 the displayed image. Instant presets keep their square composition. Webcams
 simulate exposure, ISO and white balance in software. The Pi uses available
 camera controls with ISO 100 approximated as 1x analogue gain.
+
+### ST7789 on Raspberry Pi
+
+Enable SPI0 and install `python3-spidev` and `python3-gpiozero` alongside
+the Pi camera dependencies. Use the system Python with
+
+```bash
+/usr/bin/python3 -m grain.camera_test --arducam --display st7789 --gpio --spi-hz 8000000
+```
+
+Use BCM 11 for SCLK, 10 for MOSI, 16 for manual CS, 5 for DC and 6 for
+RESET. The driver opens SPI0.0 with hardware CS disabled. It assumes a
+240×320 panel with no offsets, landscape rotation, RGB565 and inversion on.
+Check orientation and colors with `--simulate` in place of `--arducam`.
+At the default 8 MHz a full frame takes at least 154 ms on the wire
+(about 6.5 fps maximum). The panel backend needs no desktop session.
+
+### Benchmark
+
+```bash
+python -m grain.camera_test --simulate --benchmark 20
+```
+
+Omit `--simulate` for webcam timings or replace it with `--arducam` for CSI.
+After one warmup, the headless benchmark reports median and p95 times for
+preview acquisition, filtered processing, UI drawing and still acquisition
+through JPEG write. It uses Modern Digicam with default settings and temporary
+storage. Display transfers, input polling and the self timer are excluded.
+Simulated acquisition reads a cached frame. Webcam preview is downsampled
+after reading, while stills retain the stream's negotiated resolution.
 
 ## Browser viewfinder on Raspberry Pi OS Lite
 
@@ -249,3 +298,24 @@ simulated pins.
 ## Development
 
 See the [shared camera controller](docs/controller.md) for event handling, capture and shutdown.
+
+## Finding your way around the code
+
+Start with [camera_test.py](grain/camera_test.py) for the desktop and LCD
+loop, [browser.py](grain/browser.py) for HTTP, or [__main__.py](grain/__main__.py)
+for the photo CLI.
+
+| To change | Start here |
+| --- | --- |
+| Camera behavior, transitions, menu options or saved settings | [core/](grain/core/) |
+| Camera sources or physical controls | [devices/](grain/devices/) |
+| Screen layouts or display backends | [ui/](grain/ui/) |
+| Film, digicam, color, optics or framing algorithms | [processing/](grain/processing/) |
+| Filter parameters | [presets/](grain/presets/) |
+| Preview sizing and still processing | [imaging.py](grain/imaging.py) |
+| JPEG storage and gallery file discovery | [storage.py](grain/storage.py) |
+
+For example, pressing C in the desktop window posts a shutter event to
+[CameraApp](grain/core/app.py). The [state machine](grain/core/fsm.py)
+enters capture, and CameraApp schedules a still on its worker. See the
+[controller guide](docs/controller.md) for timing and shutdown behavior.

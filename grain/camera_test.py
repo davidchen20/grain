@@ -1,20 +1,24 @@
 """Desktop simulator for Grain's live viewfinder."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import monotonic
 
 import cv2
 import numpy as np
 
-from .app import CameraApp
-from .gpio import GPIOControls
-from .camera import Arducam, WebCamera
-from .fsm import Event, State, StateMachine
-from .imaging import LOOKS, center, develop_print, fit, render, storage_info
-from .menu import MenuOption as Option
+from .core.app import CameraApp
+from .devices.gpio import GPIOControls
+from .devices.camera import Arducam, SimulatedCamera, WebCamera
+from .core.fsm import Event, State
+from .imaging import LOOKS, center, develop_print, fit, prepare_preview, storage_info
+from .core.menu import MenuOption as Option
 from .preset import load_preset
-from .settings import SettingsStore
-from .viewfinder import draw_menu
+from .core.settings import SettingsStore
+from .ui.viewfinder import draw_menu, gallery, viewfinder
+from .ui.display import SIZE, DesktopDisplay, Display, ST7789Display
 
 
 KEYS = {ord("m"): Event.ENCODER_HOLD, ord("b"): Event.BACK,
@@ -39,16 +43,54 @@ def load_photo(path, size):
     return cv2.resize(image, fit(size, image.shape[1::-1]), interpolation=cv2.INTER_AREA)
 
 
-def run_preview(camera, machine, presets, args, store=None):
-    app = CameraApp(dict(zip(LOOKS, presets)), store, camera=camera, machine=machine,
-                    webcam=not args.arducam, now=monotonic())
+def prepare(frame, snap, presets):
+    instant = snap.preset.startswith("polaroid")
+    dims = SIZE if instant else fit(SIZE, snap.settings[Option.ASPECT])
+    look = presets[snap.preset] if snap.settings[Option.EFFECTS] else None
+    return prepare_preview(frame, dims, look, instant)
+
+
+def preview(app, snap):
+    frame = app.preview(snap.revision)
+    if frame is not None:
+        return prepare(frame, snap, app.presets)
+
+
+def benchmark(app, samples):
+    app.post(Event.ENCODER_PRESS)  # benchmark with effects enabled
+    snap = app.step(monotonic())
+    results = []
+    with TemporaryDirectory() as folder:
+        for i in range(samples + 1):
+            start = monotonic()
+            frame = app.preview()
+            acquired = monotonic()
+            image = prepare(frame, snap, app.presets)
+            processed = monotonic()
+            center(viewfinder(image, snap, True), SIZE)
+            rendered = monotonic()
+            path = app.shoot(snap.preset, snap.settings, directory=Path(folder))
+            saved = monotonic()
+            if i:
+                results.append(np.diff([start, acquired, processed, rendered, saved]))
+            if i < samples:
+                path.unlink()
+        still = cv2.imread(str(path))
+    print(snap.preset, "preview", frame.shape[1::-1], "JPEG", still.shape[1::-1])
+    for name, times in zip(("Acquisition", "Processing", "UI", "Capture to JPEG"),
+                           np.array(results).T * 1000):
+        print(f"{name:16} median {np.median(times):7.2f} ms   p95 {np.percentile(times, 95):7.2f} ms")
+
+
+def run_preview(app, display: Display):
+    worker = ThreadPoolExecutor(max_workers=1)
+    pending = None
+    camera = app.camera
     show_label = True
     previous = None
-    size = args.size
+    size = SIZE
     try:
-        if getattr(args, "gpio", False):
-            app.gpio = GPIOControls(app.post)
-        camera.start_preview()
+        display.show(message(size, "Starting..."))
         while True:
             now = monotonic()
             snap = app.step(now)
@@ -60,76 +102,95 @@ def run_preview(camera, machine, presets, args, store=None):
                 print(f"Saved {snap.latest}")
             settings = snap.settings
             instant = snap.preset.startswith("polaroid")
-            display = None
+            image = None
             if state == State.VIEWFINDER:
-                dims = size if instant else fit(size, settings[Option.ASPECT])
-                look = app.presets[snap.preset] if settings[Option.EFFECTS] else None
-                preview = render(app.preview(), dims, look, snap.preset if show_label else "",
-                                 settings[Option.GRID], instant)
-                display = center(preview, size)
+                if pending is not None and pending.done():
+                    frame = pending.result()
+                    pending = None
+                    if revision == snap.revision and frame is not None:
+                        image = center(viewfinder(frame, snap, show_label), size)
+                if pending is None:
+                    revision = snap.revision
+                    pending = worker.submit(preview, app, snap)
             elif state == State.MENU and changed:
-                display = cv2.resize(draw_menu(snap.menu_index, settings, storage_info()), size)
+                image = draw_menu(snap.menu_index, settings, storage_info())
             elif state == State.CAPTURING and changed:
-                display = message(size, f"Timer {snap.countdown}" if snap.countdown else "Saving...")
+                image = message(size, f"Timer {snap.countdown}" if snap.countdown else "Saving...")
             elif state in (State.REVIEW, State.GALLERY):
                 if changed:
                     photo = load_photo(snap.photo, size)
                     started = now
                 if photo is None:
                     if changed:
-                        display = message(size, "Cannot load photo" if snap.photo else "No photos yet")
+                        image = message(size, "Cannot load photo" if snap.photo else "No photos yet")
                 elif state == State.REVIEW and instant and now - started < 1.3:
-                    display = develop_print(photo, size, now - started)
+                    image = develop_print(photo, size, now - started)
                 elif changed:
-                    display = center(photo, size)
-                    if state == State.GALLERY and snap.show_details:
-                        cv2.putText(display, snap.photo.name, (5, 18), 0, .4, (255, 255, 255), 1)
+                    image = center(photo, size)
+                    if state == State.GALLERY:
+                        gallery(image, snap)
             elif state == State.ERROR and changed:
                 print(f"Capture failed: {snap.error}")
-                display = message(size, "Capture failed - B to return")
+                image = message(size, "Capture failed - B to return")
             previous = snap
-            if display is not None:
+            if image is not None:
                 brightness = settings[Option.BRIGHTNESS]
                 if brightness != 3:
-                    display = cv2.convertScaleAbs(display, alpha=.4 + .2 * brightness)
-                cv2.imshow("Grain", cv2.resize(display, None, fx=args.scale, fy=args.scale,
-                                               interpolation=cv2.INTER_NEAREST))
-            key = cv2.waitKey(1 if state == State.VIEWFINDER else 40) & 255
-            if key in (27, ord("q")) or cv2.getWindowProperty("Grain", cv2.WND_PROP_VISIBLE) < 1:
+                    image = cv2.convertScaleAbs(image, alpha=.4 + .2 * brightness)
+                display.show(image)
+            key = display.poll(5 if state == State.VIEWFINDER else 40)
+            if key in (27, ord("q")):
                 break
-            if key == ord("h") and state == State.VIEWFINDER:
+            if key == ord("f") and isinstance(camera, SimulatedCamera) and state == State.VIEWFINDER:
+                camera.fail_next = True
+                app.post(Event.SHUTTER)
+            elif key == ord("h") and state == State.VIEWFINDER:
                 show_label = not show_label
             elif key == ord(" ") and state == State.REVIEW:
                 app.post(Event.BACK)
             elif key in KEYS:
                 app.post(KEYS[key])
     finally:
-        app.close()
+        worker.shutdown(wait=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--arducam", action="store_true", help="Use a Raspberry Pi CSI camera via Picamera2")
-    parser.add_argument("--size", type=int, nargs=2, default=(320, 240), metavar=("W", "H"))
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--simulate", action="store_true", help="Use a built-in color chart")
+    source.add_argument("--arducam", action="store_true", help="Use a Raspberry Pi CSI camera via Picamera2")
+    parser.add_argument("--display", choices=("desktop", "st7789"), default="desktop")
+    parser.add_argument("--spi-hz", type=int, default=8_000_000)
+    parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
-    if min(*args.size, args.scale) < 1:
-        parser.error("Display dimensions and scale must be positive")
-    if hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework():
+    if min(args.scale, args.spi_hz) < 1 or (args.benchmark is not None and args.benchmark < 1):
+        parser.error("Scale, SPI speed and sample count must be positive")
+    if (not args.benchmark and args.display == "desktop" and
+            hasattr(cv2, "currentUIFramework") and not cv2.currentUIFramework()):
         parser.error("Preview requires desktop OpenCV. Install a GUI-enabled OpenCV build.")
-    presets = [load_preset(name) for name in LOOKS]
-    camera = Arducam(args.camera) if args.arducam else WebCamera(args.camera)
-    machine = StateMachine(len(LOOKS))
-    store = SettingsStore(LOOKS)
-    print("A: gallery | M: menu | W/S: rotate | Enter: select | B: back | C: capture | "
-          "Space: next look | R: live effects | G: grid | H: label | Q: quit")
+    presets = {name: load_preset(name) for name in LOOKS}
+    camera = SimulatedCamera() if args.simulate else (
+        Arducam(args.camera) if args.arducam else WebCamera(args.camera))
+    store = None if args.benchmark else SettingsStore(LOOKS)
+    app = CameraApp(presets, store, camera=camera, webcam=not args.arducam)
     try:
-        cv2.namedWindow("Grain")
-        run_preview(camera, machine, presets, args, store)
+        camera.start_preview()
+        if args.benchmark:
+            return benchmark(app, args.benchmark)
+        if args.gpio:
+            app.gpio = GPIOControls(app.post)
+        if args.display == "desktop":
+            print("A: gallery | M: menu | W/S: rotate | Enter: select | B: back | C: capture | "
+                  "Space: next look | R: live effects | G: grid | H: info | Q: quit")
+            app.display = DesktopDisplay(args.scale)
+        else:
+            app.display = ST7789Display(args.spi_hz)
+        run_preview(app, app.display)
     finally:
-        cv2.destroyAllWindows()
+        app.close()
 
 
 if __name__ == "__main__":

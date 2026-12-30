@@ -11,15 +11,15 @@ from time import monotonic, sleep
 
 import cv2
 
-from .camera import Arducam
-from .app import CameraApp
-from .gpio import GPIOControls
+from .devices.camera import Arducam
+from .core.app import CameraApp
+from .devices.gpio import GPIOControls
 from .imaging import LOOKS, center, fit, render, storage_info
 from .storage import photos
-from .fsm import Event, State
-from .menu import MENU, MenuOption as Option
+from .core.fsm import Event, State
+from .core.menu import MENU, MenuOption as Option
 from .preset import load_preset
-from .settings import SettingsStore
+from .core.settings import SettingsStore
 
 
 INPUTS = {event.name: event for event in (

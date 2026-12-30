@@ -1,6 +1,6 @@
 # Shared camera controller
 
-Both the desktop simulator and browser use [CameraApp](../grain/app.py).
+Both the desktop simulator and browser use [CameraApp](../grain/core/app.py).
 Each process has its own controller. All clients of one browser server share
 the same camera session.
 
@@ -32,9 +32,16 @@ windows on exit. The browser and desktop leave Linux running.
 
 ## Physical controls
 
-With `--gpio`, both launchers attach [GPIOControls](../grain/gpio.py) to
+With `--gpio`, both launchers attach [GPIOControls](../grain/devices/gpio.py) to
 `CameraApp.post`. GPIO Zero decodes quadrature transitions and debounces the
 buttons. The encoder button emits a short press on release or one hold after
 600 ms. The browser ticks the controller even without HTTP requests.
-The adapter releases all pins on close. A future LCD adapter can use
-`snapshot()` and `preview()`.
+The adapter releases all pins on close.
+
+## Display loop
+
+The desktop and ST7789 backends share the [display interface](../grain/ui/display.py)
+and consume 320×240 BGR frames. The launcher polls for input on the controller
+thread while a single preview worker acquires and processes one frame at a time.
+It discards frames whose snapshot revision has changed. Still capture uses
+the existing camera lock and a separate worker. SPI transfers are synchronous.

@@ -42,6 +42,12 @@ class WebCamera:
             raise RuntimeError("Cannot open the webcam")
 
     def capture(self) -> np.ndarray:
+        return self._read(False)
+
+    def capture_preview(self):
+        return self._read(True)
+
+    def _read(self, preview):
         if self.device is None:
             self.start_preview()
 
@@ -50,6 +56,11 @@ class WebCamera:
         if not success:
             raise RuntimeError("Cannot capture frame")
 
+        if preview:
+            h, w = frame.shape[:2]
+            scale = max(320 / w, 240 / h)
+            if scale < 1:
+                frame = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
     def end_preview(self):
@@ -130,3 +141,30 @@ class Arducam:
         if self.device is not None:
             self.device.close()
             self.device = None
+
+
+class SimulatedCamera:
+    """Static color chart with separate preview and still streams."""
+    fail_next = False
+
+    def start_preview(self):
+        self.chart = np.zeros((960, 1280, 3), np.uint8)
+        for i, color in enumerate(((230, 190, 120), (196, 78, 60), (40, 124, 118),
+                                   (55, 72, 106), (230, 223, 206))):
+            self.chart[:, i*256:(i+1)*256] = color
+        for radius in range(240, 0, -30):
+            shade = radius // 30 * 30
+            cv2.circle(self.chart, (640, 480), radius, (shade,) * 3, -1)
+        self.small = cv2.resize(self.chart, (320, 240), interpolation=cv2.INTER_AREA)
+
+    def capture(self):
+        if self.fail_next:
+            self.fail_next = False
+            raise RuntimeError("Simulated shutter failure")
+        return self.chart
+
+    def capture_preview(self):
+        return self.small
+
+    def end_preview(self):
+        self.chart = self.small = None

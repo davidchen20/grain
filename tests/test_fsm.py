@@ -1,6 +1,6 @@
 import unittest
 
-from grain.fsm import Event, PreviewMode, State, StateMachine
+from grain.core.fsm import Event, PreviewMode, State, StateMachine
 
 
 class StateMachineTests(unittest.TestCase):

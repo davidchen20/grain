@@ -5,10 +5,10 @@ from pathlib import Path
 
 import cv2
 
-from .camera import FileCamera
+from .devices.camera import FileCamera
 from .cleanup import clear
-from .framing import instant_frame, square_crop
-from .pipeline import process
+from .processing.framing import instant_frame, square_crop
+from .processing.pipeline import process
 from .preset import PRESETS, load_preset
 from .storage import save_jpeg
 

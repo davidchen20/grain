@@ -2,9 +2,9 @@ from queue import SimpleQueue
 from unittest import TestCase, skipIf
 from unittest.mock import patch
 
-from grain.app import CameraApp
-from grain.fsm import Event, State
-from grain.gpio import GPIOControls
+from grain.core.app import CameraApp
+from grain.core.fsm import Event, State
+from grain.devices.gpio import GPIOControls
 
 try:
     from gpiozero.pins.mock import MockFactory
@@ -47,7 +47,7 @@ class GPIOTests(TestCase):
         self.assertTrue(self.events.empty())
 
     def test_release_before_delayed_hold_callback(self):
-        with patch("grain.gpio.monotonic", side_effect=[1, 1.2]):
+        with patch("grain.devices.gpio.monotonic", side_effect=[1, 1.2]):
             self.tap(22)
         self.assertEqual(self.events.get_nowait(), Event.ENCODER_HOLD)
         self.assertTrue(self.events.empty())

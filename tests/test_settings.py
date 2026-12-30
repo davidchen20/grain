@@ -1,18 +1,18 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
 
 from grain import camera_test
+from grain.core.app import CameraApp
 from grain.browser import BrowserCamera
 from grain.camera_test import LOOKS
-from grain.fsm import StateMachine, State
-from grain.menu import MenuOption as Option
-from grain.settings import SettingsStore
+from grain.core.fsm import StateMachine, State
+from grain.core.menu import MenuOption as Option
+from grain.core.settings import SettingsStore
 
 
 class SettingsTests(unittest.TestCase):
@@ -73,12 +73,12 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(LOOKS[self.machine.selected_preset_index], "raw")
         self.assertEqual(self.machine.settings[Option.EXPOSURE], 0.5)
         camera = Mock()
-        camera.capture.return_value = np.zeros((240, 320, 3), np.uint8)
-        args = SimpleNamespace(arducam=False, size=(320, 240), scale=1)
-        with patch.object(camera_test.cv2, "imshow"), patch.object(
-            camera_test.cv2, "waitKey", side_effect=[ord("g"), ord("q")]
-        ), patch.object(camera_test.cv2, "getWindowProperty", return_value=1):
-            camera_test.run_preview(camera, self.machine, [None]*len(LOOKS), args, desktop)
+        camera.capture_preview.return_value = np.zeros((240, 320, 3), np.uint8)
+        controller = CameraApp(dict.fromkeys(LOOKS), desktop, machine=self.machine, camera=camera, webcam=True)
+        self.addCleanup(controller.close)
+        display = Mock()
+        display.poll.side_effect = [ord("g"), ord("q")]
+        camera_test.run_preview(controller, display)
         restarted = BrowserCamera(Mock(), {}, dict, SettingsStore(LOOKS, self.path))
         self.assertTrue(restarted.machine.settings[Option.GRID])
         self.assertEqual(restarted.status()["look"], "raw")

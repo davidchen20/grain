@@ -7,10 +7,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .framing import instant_frame, square_crop, stamp_date
-from .pipeline import process
+from .processing.framing import instant_frame, square_crop, stamp_date
+from .processing.pipeline import process
 from .storage import save_jpeg
-from .viewfinder import draw_ui
+from .ui.viewfinder import draw_ui
 
 LOOKS = ("modern-digicam", "sony-cyber-shot", "polaroid", "polaroid-bw", "raw")
 
@@ -40,7 +40,7 @@ def develop_still(photo, settings):
     return cv2.add(photo, cv2.resize(delta, (w, h)), dtype=cv2.CV_8U)
 
 
-def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None):
+def save_capture(frame, size, settings, instant=False, *, still=False, date_stamp=None, directory=Path("prints")):
     now = datetime.now()
     # Match the viewfinder aspect ratio without resizing the still.
     photo = square_crop(frame) if instant else crop(frame, size)
@@ -53,7 +53,7 @@ def save_capture(frame, size, settings, instant=False, *, still=False, date_stam
         stamp_date(photo, now.date())
     if instant:
         photo = instant_frame(photo, seed=42)
-    path = Path("prints") / now.strftime("grain-%Y%m%d-%H%M%S-%f.jpg")
+    path = directory / now.strftime("grain-%Y%m%d-%H%M%S-%f.jpg")
     save_jpeg(path, photo, quality=95)
     return path, photo
 
@@ -61,6 +61,8 @@ def save_capture(frame, size, settings, instant=False, *, still=False, date_stam
 def center(image, size):
     w, h = size
     dx, dy = w - image.shape[1], h - image.shape[0]
+    if not (dx or dy):
+        return image
     return cv2.copyMakeBorder(image, dy // 2, dy - dy // 2, dx // 2, dx - dx // 2,
                               cv2.BORDER_CONSTANT, value=(16, 16, 16))
 
@@ -82,17 +84,19 @@ def develop_print(print_bgr, size, elapsed):
     return center(image, size)
 
 
-def render(frame, size, settings, label, grid=False, instant=False):
+def prepare_preview(frame, size, settings, instant=False):
     source = square_crop(frame) if instant else crop(frame, size)
     dims = (min(size),) * 2 if instant else size
-    rgb = cv2.resize(source, dims, interpolation=cv2.INTER_AREA)
+    rgb = source if source.shape[1::-1] == dims else cv2.resize(source, dims, interpolation=cv2.INTER_AREA)
     if settings is not None:
         rgb = process(rgb, settings, seed=42)
 
-    rgb = draw_ui(rgb, label, grid)
-    if instant:
-        rgb = center(rgb, size)
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
+def render(frame, size, settings, label, grid=False, instant=False):
+    image = prepare_preview(frame, size, settings, instant)
+    return center(draw_ui(image, label, grid), size)
 
 
 def webcam_adjust(frame, exposure, iso, balance):

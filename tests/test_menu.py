@@ -1,12 +1,11 @@
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 
 from grain import camera_test as app
-from grain.app import CameraApp
-from grain.fsm import Event, State, StateMachine, PreviewMode
-from grain.menu import MENU, MenuOption
+from grain.core.app import CameraApp
+from grain.core.fsm import Event, State, StateMachine, PreviewMode
+from grain.core.menu import MENU, MenuOption
 
 
 class MenuTests(unittest.TestCase):
@@ -43,7 +42,7 @@ class MenuTests(unittest.TestCase):
         camera = Mock()
         controller = CameraApp({"look": "preset"}, camera=camera, machine=self.machine, now=0)
         self.addCleanup(controller.close)
-        with patch("grain.app.save_capture", return_value=("test.jpg", None)) as save:
+        with patch("grain.core.app.save_capture", return_value=("test.jpg", None)) as save:
             controller.post(Event.SHUTTER)
             self.assertEqual(controller.step(0).countdown, 2)
             controller.post(Event.SHUTTER)
@@ -59,8 +58,8 @@ class MenuTests(unittest.TestCase):
 
     def test_idle(self):
         camera = Mock()
-        args = SimpleNamespace(size=(320, 240), scale=1, arducam=False)
-        with patch.object(app, "monotonic", side_effect=[0, 300]):
-            app.run_preview(camera, self.machine, ["preset"], args)
+        controller = CameraApp(["preset"], machine=self.machine, camera=camera, now=0)
+        with patch.object(app, "monotonic", return_value=300):
+            app.run_preview(controller, Mock())
         self.assertEqual(self.machine.current_state, State.SHUTDOWN)
         camera.end_preview.assert_called_once()

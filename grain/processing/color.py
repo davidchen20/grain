@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from .preset import HUES
+from ..preset import HUES
 
 
 def expose(frame, settings, *, balance=True):

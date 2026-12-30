@@ -11,10 +11,10 @@ from types import MappingProxyType
 from typing import Mapping
 
 from .fsm import Event, State, StateMachine
-from .imaging import save_capture, webcam_adjust
+from ..imaging import save_capture, webcam_adjust
 from .menu import MenuOption as Option
-from .preset import load_preset
-from .storage import photos
+from ..preset import load_preset
+from ..storage import photos
 
 
 @dataclass(frozen=True)
@@ -154,7 +154,8 @@ class CameraApp:
     def _read(self, settings, still=False):
         controls = (settings[Option.EXPOSURE], settings[Option.ISO], settings[Option.WHITE_BALANCE])
         if self.webcam:
-            return webcam_adjust(self.camera.capture(), *controls)
+            read = self.camera.capture if still else self.camera.capture_preview
+            return webcam_adjust(read(), *controls)
         if controls != self.controls:
             missing = self.camera.set_shooting(*controls)
             self.controls = controls
@@ -168,14 +169,18 @@ class CameraApp:
                 return None
             return self._read(snap.settings)
 
+    def shoot(self, look, settings, *, directory=Path("prints")):
+        with self.camera_lock:
+            frame = self._read(settings, still=True)
+        preset = self.presets[look] if self.presets is not None else load_preset(look)
+        path, _ = save_capture(frame, settings[Option.ASPECT], preset,
+                               look.startswith("polaroid"), still=not self.webcam,
+                               date_stamp=settings[Option.DATE], directory=directory)
+        return path
+
     def _capture(self, look, settings):
         try:
-            with self.camera_lock:
-                frame = self._read(settings, still=True)
-            preset = self.presets[look] if self.presets is not None else load_preset(look)
-            path, _ = save_capture(frame, settings[Option.ASPECT], preset,
-                                   look.startswith("polaroid"), still=not self.webcam,
-                                   date_stamp=settings[Option.DATE])
+            path = self.shoot(look, settings)
         except Exception as error:
             self.post(Event.CAPTURE_FAILED, str(error))
             return None

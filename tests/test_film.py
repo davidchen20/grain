@@ -2,8 +2,8 @@ import unittest
 
 import numpy as np
 
-from grain.film import add_grain, response, scatter, tone_and_grade, tone_table
-from grain.pipeline import process
+from grain.processing.film import add_grain, response, scatter, tone_and_grade, tone_table
+from grain.processing.pipeline import process
 from grain.preset import load_preset
 
 

@@ -8,9 +8,9 @@ import cv2
 import numpy as np
 
 from grain.__main__ import main
-from grain.camera import FileCamera
-from grain.framing import instant_frame, square_crop
-from grain.pipeline import glow, process
+from grain.devices.camera import FileCamera
+from grain.processing.framing import instant_frame, square_crop
+from grain.processing.pipeline import glow, process
 from grain.preset import load_preset
 from grain.storage import save_jpeg
 

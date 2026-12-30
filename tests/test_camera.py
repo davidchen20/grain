@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from grain.camera import Arducam
+from grain.devices.camera import Arducam
 
 
 class ArducamTests(unittest.TestCase):

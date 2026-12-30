@@ -3,9 +3,9 @@ from threading import Event as Signal
 import unittest
 from unittest.mock import Mock, patch
 
-from grain.app import CameraApp
-from grain.fsm import Event, State
-from grain.menu import MenuOption
+from grain.core.app import CameraApp
+from grain.core.fsm import Event, State
+from grain.core.menu import MenuOption
 
 
 class ControllerTests(unittest.TestCase):
@@ -47,7 +47,7 @@ class ControllerTests(unittest.TestCase):
         self.app.gpio.close.side_effect = lambda: calls.append("gpio")
         self.app.display = Mock()
         self.app.display.close.side_effect = lambda: calls.append("display")
-        with patch("grain.app.save_capture", side_effect=save):
+        with patch("grain.core.app.save_capture", side_effect=save):
             self.app.post(Event.SHUTTER)
             self.assertEqual(self.app.step(1).state, State.CAPTURING)
             self.assertTrue(started.wait(2))
@@ -69,7 +69,7 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.app.step(2).state, State.VIEWFINDER)
         self.app.machine.settings[MenuOption.REVIEW] = 0
         self.camera.capture_still.side_effect = None
-        with patch("grain.app.save_capture", return_value=(Path("shot.jpg"), None)):
+        with patch("grain.core.app.save_capture", return_value=(Path("shot.jpg"), None)):
             self.app.post(Event.SHUTTER)
             self.app.step(3)
             self.app.worker.result(timeout=3)

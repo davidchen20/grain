@@ -105,7 +105,7 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(send("GALLERY")["photo"], "grain-2.jpg")
                 self.assertEqual(send("ENCODER_CCW")["photo"], "grain-1.jpg")
                 self.assertTrue(send("ENCODER_PRESS")["details"])
-                with patch("grain.app.save_capture", return_value=(Path("grain-3.jpg"), None)) as save:
+                with patch("grain.core.app.save_capture", return_value=(Path("grain-3.jpg"), None)) as save:
                     self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
                     self.assertEqual(send("SHUTTER")["state"], "CAPTURING")
                     release.set()

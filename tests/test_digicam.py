@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from grain.pipeline import process
+from grain.processing.pipeline import process
 from grain.preset import load_preset
 
 

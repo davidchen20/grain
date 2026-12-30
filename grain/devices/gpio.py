@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from threading import Lock
 from time import monotonic
 
-from .fsm import Event
+from ..core.fsm import Event
 
 
 class GPIOControls:
