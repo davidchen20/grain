@@ -6,6 +6,8 @@ from typing import Protocol
 import cv2
 import numpy as np
 
+from ..processing.color import rgb565_palette
+
 SIZE = (320, 240)
 
 
@@ -40,12 +42,7 @@ class SimulatedPanel:
         self.encoder = RGB565()
         self.seconds = self.encoder.pixels.nbytes * 8 / speed
         self.image = np.empty((*SIZE[::-1], 3), dtype=np.uint8)
-        # Expand each possible RGB565 word to BGR, preserving black and white.
-        words = np.arange(65536, dtype=np.uint16)
-        self.palette = np.empty((65536, 3), dtype=np.uint8)
-        for channel, shift, bits in ((0, 0, 5), (1, 5, 6), (2, 11, 5)):
-            value = (words >> shift) & ((1 << bits) - 1)
-            self.palette[:, channel] = (value << (8 - bits)) | (value >> (2 * bits - 8))
+        self.palette = np.ascontiguousarray(rgb565_palette()[:, ::-1])
 
     def transfer(self, frame):
         pixels = self.encoder.pack(frame)

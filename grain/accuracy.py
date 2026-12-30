@@ -50,14 +50,14 @@ def comparison_row(name, live, saved):
     return row
 
 
-def measure(app, folder, output=None):
+def measure(app, folder, output=None, *, fast=False):
     app.post(Event.ENCODER_PRESS)  # Enable live effects on a fresh session.
     rows = []
     print(f"{'Preset':20} {'MAE':>7} {'Smooth':>7} {'Detail delta':>13}")
     for name in app.names:
         app.post(Event.SELECT_PRESET, name)
         snap = app.step(0)
-        live = preview(app, snap)
+        live = preview(app, snap, fast)
         path = app.shoot(name, snap.settings, directory=folder)
         side = min(app.camera.capture_size) if name.startswith("polaroid") else None
         saved = reference(path, live.shape[1::-1], side)
@@ -72,6 +72,7 @@ def measure(app, folder, output=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="grain.accuracy", description=__doc__)
+    parser.add_argument("--fast-preview", action="store_true", help="Check lightweight live effects")
     parser.add_argument("--input", type=Path, help="One source photo (default color chart)")
     parser.add_argument("--output", type=Path, help="Optional new JPEG comparison sheet")
     args = parser.parse_args(argv)
@@ -86,7 +87,7 @@ def main(argv=None):
     try:
         camera.start_preview()
         with TemporaryDirectory() as folder:
-            measure(app, Path(folder), args.output)
+            measure(app, Path(folder), args.output, fast=args.fast_preview)
     except (ValueError, OSError, cv2.error) as error:
         parser.error(str(error))
     finally:

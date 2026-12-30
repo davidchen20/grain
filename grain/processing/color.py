@@ -8,6 +8,24 @@ import numpy as np
 from ..preset import HUES
 
 
+@lru_cache(maxsize=2)
+def rgb565_palette(*, midpoint=False):
+    """Expand each RGB565 word to RGB bytes, preserving black and white."""
+    words = np.arange(65536, dtype=np.uint16)
+    palette = np.empty((65536, 3), dtype=np.uint8)
+    for channel, shift, bits in ((0, 11, 5), (1, 5, 6), (2, 0, 5)):
+        value = (words >> shift) & ((1 << bits) - 1)
+        if midpoint:
+            # OpenCV packs by truncation. Represent each bin by its midpoint.
+            palette[:, channel] = (value << (8 - bits)) + (1 << (7 - bits))
+            palette[value == 0, channel] = 0
+            palette[value == (1 << bits) - 1, channel] = 255
+        else:
+            palette[:, channel] = (value << (8 - bits)) | (value >> (2 * bits - 8))
+    palette.flags.writeable = False
+    return palette
+
+
 @lru_cache(maxsize=16)
 def _decode_table(balance, exposure):
     x = np.linspace(0, 1, 256, dtype=np.float32)[:, None]

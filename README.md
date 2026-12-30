@@ -264,6 +264,32 @@ samples current resident memory from `/proc/self/status`. Compare samples
 80 cycles (640 frames) apart to match the same capture preset. These samples
 can reveal sustained growth but do not measure transient memory peaks.
 
+### Lightweight live effects on Pi Zero 2 W
+
+```bash
+/usr/bin/python3 -m grain.browser --fast-preview
+```
+
+Enable live effects with Enter or the encoder button if they are off.
+The same flag works with `grain.camera_test` on desktop and ST7789.
+Without it Grain keeps the standard preview. Captured JPEGs always use
+the normal still pipeline.
+
+Fast mode builds a color table on first use of each filter, so the first
+frame can take longer. It uses RGB565 input colors, cached vignetting
+and approximate print color variations. Grain, bloom, halation, blur,
+denoising and sharpening are omitted from live effects. Gradients may
+show banding. Use `python -m grain.accuracy --fast-preview` to check
+a simulated preview against downscaled JPEGs.
+
+To measure preview speed without switching camera modes or writing stills,
+stop the browser server and run the following command. Repeat without
+`--fast-preview` for comparison. The benchmark enables effects automatically.
+
+```bash
+/usr/bin/python3 -m grain.camera_test --arducam --benchmark 30 --preview-only --benchmark-preset tungsten-800 --fast-preview
+```
+
 ### Check preview accuracy
 
 ```bash

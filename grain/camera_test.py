@@ -49,17 +49,17 @@ def load_photo(path, size):
     return cv2.resize(image, fit(size, image.shape[1::-1]), interpolation=cv2.INTER_AREA)
 
 
-def prepare(frame, snap, presets, capture_size=None):
+def prepare(frame, snap, presets, capture_size=None, *, fast=False):
     instant = snap.preset.startswith("polaroid")
     dims = SIZE if instant else fit(SIZE, snap.settings[Option.ASPECT])
     look = presets[snap.preset] if snap.settings[Option.EFFECTS] else None
-    return prepare_preview(frame, dims, look, instant, capture_size)
+    return prepare_preview(frame, dims, look, instant, capture_size, fast=fast)
 
 
-def preview(app, snap):
+def preview(app, snap, fast=False):
     frame = app.preview(snap.revision)
     if frame is not None:
-        return prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
+        return prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None), fast=fast)
 
 
 def peak_memory():
@@ -82,7 +82,7 @@ def benchmark_stage(look, label):
         faulthandler.cancel_dump_traceback_later()
 
 
-def benchmark(app, samples, panel=None, look=LOOKS[0]):
+def benchmark(app, samples, panel=None, look=LOOKS[0], *, fast=False, preview_only=False):
     app.post(Event.SELECT_PRESET, look)
     app.post(Event.ENCODER_PRESS)  # default settings start with effects off
     snap = app.step(monotonic())
@@ -95,25 +95,30 @@ def benchmark(app, samples, panel=None, look=LOOKS[0]):
                 start = monotonic()
                 frame = app.preview()
                 acquired = monotonic()
-                image = prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None))
+                image = prepare(frame, snap, app.presets, getattr(app.camera, "capture_size", None), fast=fast)
                 processed = monotonic()
                 image = center(viewfinder(image, snap, True), SIZE)
                 rendered = monotonic()
                 if panel:
                     panel.transfer(image)
                 displayed = monotonic() if panel else rendered
-                path = app.shoot(snap.preset, snap.settings, directory=Path(folder), metrics=metrics)
-                saved = monotonic()
-            path.unlink()
+                if not preview_only:
+                    path = app.shoot(snap.preset, snap.settings, directory=Path(folder), metrics=metrics)
+                    saved = monotonic()
+                    path.unlink()
             if i:
                 result = {"Acquisition": acquired - start, "Processing": processed - acquired,
-                          "UI": rendered - processed, "Still processing": metrics["development"],
-                          "Capture to JPEG": saved - displayed, "Preview total": displayed - start}
+                          "UI": rendered - processed, "Preview total": displayed - start}
+                if not preview_only:
+                    result["Still processing"] = metrics["development"]
+                    result["Capture to JPEG"] = saved - displayed
                 if panel:
                     result["Simulated LCD"] = displayed - rendered
                 results.append(result)
     peak = peak_memory()
-    print(snap.preset, "source preview", frame.shape[1::-1], "display", SIZE, "JPEG", metrics["size"])
+    mode = "fast" if fast else "standard"
+    capture = "" if preview_only else f" JPEG {metrics['size']}"
+    print(f"{snap.preset} {mode} source preview {frame.shape[1::-1]} display {SIZE}{capture}")
     for name in results[0]:
         times = np.array([row[name] for row in results]) * 1000
         print(f"{name:16} median {np.median(times):7.2f} ms   p95 {np.percentile(times, 95):7.2f} ms")
@@ -121,7 +126,7 @@ def benchmark(app, samples, panel=None, look=LOOKS[0]):
     print(f"Preview ceiling {fps:.1f} fps   Peak RSS {peak}\n")
 
 
-def run_preview(app, display: Display):
+def run_preview(app, display: Display, *, fast=False):
     worker = ThreadPoolExecutor(max_workers=1)
     pending = None
     camera = app.camera
@@ -150,7 +155,7 @@ def run_preview(app, display: Display):
                         image = center(viewfinder(frame, snap, show_label), size)
                 if pending is None:
                     revision = snap.revision
-                    pending = worker.submit(preview, app, snap)
+                    pending = worker.submit(preview, app, snap, fast)
             elif state == State.MENU and changed:
                 image = draw_menu(snap.menu_index, settings, storage_info())
             elif state == State.CAPTURING and changed:
@@ -208,6 +213,8 @@ def main():
     parser.add_argument("--display", choices=("desktop", "simulated-st7789", "st7789"), default="desktop")
     parser.add_argument("--spi-hz", type=int, default=8_000_000)
     parser.add_argument("--benchmark", type=int, metavar="SAMPLES")
+    parser.add_argument("--fast-preview", action="store_true", help="Use lightweight live effects")
+    parser.add_argument("--preview-only", action="store_true", help="Skip stills during benchmarking")
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--all-presets", action="store_true",
                            help="Run --benchmark in a fresh process for each camera preset")
@@ -215,6 +222,8 @@ def main():
     parser.add_argument("--scale", type=int, default=2)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
+    if args.preview_only and not args.benchmark:
+        parser.error("--preview-only requires --benchmark SAMPLES")
     if args.benchmark_preset and not args.benchmark:
         parser.error("--benchmark-preset requires --benchmark SAMPLES")
     if args.all_presets and not args.benchmark:
@@ -259,7 +268,8 @@ def run(args, look):
             print(f"RGB565 at {args.spi_hz} Hz: {panel.seconds * 1000:.2f} ms/frame, "
                   f"{1 / panel.seconds:.2f} fps wire limit")
         if args.benchmark:
-            return benchmark(app, args.benchmark, panel, look)
+            return benchmark(app, args.benchmark, panel, look, fast=args.fast_preview,
+                             preview_only=args.preview_only)
         if args.gpio:
             app.gpio = GPIOControls(app.post)
         if args.display != "st7789":
@@ -270,7 +280,7 @@ def run(args, look):
             app.display = DesktopDisplay(args.scale, panel)
         else:
             app.display = ST7789Display(args.spi_hz)
-        run_preview(app, app.display)
+        run_preview(app, app.display, fast=args.fast_preview)
     finally:
         with benchmark_stage(look, "closing camera") if args.benchmark else nullcontext():
             app.close()

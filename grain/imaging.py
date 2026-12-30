@@ -10,6 +10,7 @@ import numpy as np
 
 from .processing.framing import instant_frame, square_crop, stamp_date
 from .processing.pipeline import process
+from .processing.preview import fast_preview
 from .storage import save_jpeg
 from .ui.viewfinder import draw_ui
 
@@ -118,18 +119,20 @@ def preview_settings(settings, size, instant, capture_size=None):
     return adjusted
 
 
-def prepare_preview(frame, size, settings, instant=False, capture_size=None):
+def prepare_preview(frame, size, settings, instant=False, capture_size=None, *, fast=False):
     source = square_crop(frame) if instant else crop(frame, size)
     dims = (min(size),) * 2 if instant else size
     rgb = source if source.shape[1::-1] == dims else cv2.resize(source, dims, interpolation=cv2.INTER_AREA)
-    if settings is not None:
+    if fast:
+        rgb = fast_preview(rgb, settings)
+    elif settings is not None:
         rgb = process(rgb, preview_settings(settings, size, instant, capture_size), seed=42)
 
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
-def render(frame, size, settings, label, grid=False, instant=False):
-    image = prepare_preview(frame, size, settings, instant)
+def render(frame, size, settings, label, grid=False, instant=False, *, fast=False):
+    image = prepare_preview(frame, size, settings, instant, fast=fast)
     return center(draw_ui(image, label, grid), size)
 
 

@@ -82,7 +82,7 @@ class BrowserCamera(CameraApp):
         return path
 
 
-def viewfinder(camera, token, store=None):
+def viewfinder(camera, token, store=None, *, fast=False):
     size = (320, 240)
     presets = {name: load_preset(name) for name in LOOKS}
     options = "".join(f'<option value="{name}">{name.replace("-", " ").title()}</option>'
@@ -148,7 +148,7 @@ def viewfinder(camera, token, store=None):
                     if frame is None:
                         break
                     preview = render(frame, dims, settings, look if live or effects else "raw",
-                                     grid=live and options[Option.GRID], instant=instant)
+                                     grid=live and options[Option.GRID], instant=instant, fast=fast)
                     if dims != size:
                         preview = center(preview, size)
                     ok, jpeg = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 75])
@@ -185,7 +185,7 @@ def viewfinder(camera, token, store=None):
                 frame = session.preview()
                 if frame is None:
                     return self.reply(b"Camera busy", status=409)
-                preview = render(frame, size, presets[look], look, instant=instant)
+                preview = render(frame, size, presets[look], look, instant=instant, fast=fast)
                 ok, jpeg = cv2.imencode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 82])
                 if not ok:
                     raise ValueError("JPEG encoding failed")
@@ -202,12 +202,14 @@ def viewfinder(camera, token, store=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--fast-preview", action="store_true", help="Use lightweight live effects")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--gpio", action="store_true", help="Enable physical BCM camera controls")
     args = parser.parse_args()
     camera = Arducam(args.camera)
     token = secrets.token_urlsafe(18)
-    with ThreadingHTTPServer(("", args.port), viewfinder(camera, token, SettingsStore(LOOKS))) as server:
+    handler = viewfinder(camera, token, SettingsStore(LOOKS), fast=args.fast_preview)
+    with ThreadingHTTPServer(("", args.port), handler) as server:
         controller = server.RequestHandlerClass.controller
         try:
             if args.gpio:
